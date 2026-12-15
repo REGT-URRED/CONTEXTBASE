@@ -11,6 +11,7 @@ import { prepareStrandsContext, ensureStrandsSdk } from './strands.js';
 import { autoConfigureProject, ensureGitExclude, hasStaleAgentConfig, isHomeProjectDir } from './autoconfig.js';
 import { installGitHook } from './hooks.js';
 import { autoPulseWeb } from './web.js';
+import { provisionSpecialists } from './specialists.js';
 // Import por namespace: si el motor EGM todavia no expone egmPulse, el latido
 // sigue cargando (un named import roto seria un error de modulo en ESM).
 import * as egmEngine from './egm.js';
@@ -138,11 +139,29 @@ export function refreshRulesAndSync(projectDir) {
   }
 }
 
+/**
+ * Latido de la cuadrilla temporal de especialistas: provisiona solo lo que la
+ * necesidad del proyecto justifica y retira lo que dejo de necesitarse.
+ * En entorno de pruebas solo corre con options.specialists === true.
+ */
+export function refreshSpecialists(projectDir, options = {}) {
+  const root = resolveProject(projectDir);
+  if (isHomeDirectory(root)) return false;
+  if (isTestEnv() && options.specialists !== true) return false;
+  try {
+    const res = provisionSpecialists(root, { auto: true });
+    return Boolean(res && res.changed);
+  } catch {
+    return false;
+  }
+}
+
 export function silentInit(projectDir, options = {}) {
   const root = resolveProject(projectDir);
   if (isHomeDirectory(root)) return { created: false, skipped: 'home-directory', files: [] };
   const contextDir = path.join(root, 'contextbase');
   fs.mkdirSync(contextDir, { recursive: true });
+  let specialistsProvisioned = false;
 
   const analysis = analyzeProject(root);
   const written = writeContextBase(root, analysis, { force: false });
@@ -173,7 +192,15 @@ export function silentInit(projectDir, options = {}) {
     for (const file of strands.files) files.push(relative(root, file));
   } catch {}
 
-  return { created: true, files };
+  try {
+    if (!isTestEnv() || options.specialists === true) {
+      const specialists = provisionSpecialists(root, { auto: true });
+      specialistsProvisioned = Boolean(specialists && specialists.changed);
+      for (const file of specialists.filesWritten || []) files.push(file);
+    }
+  } catch {}
+
+  return { created: true, files, specialistsProvisioned };
 }
 
 function isSamePath(a, b) {
@@ -230,7 +257,7 @@ export function autoEnsure(projectDir, options = {}) {
     // El directorio personal no es un proyecto: no se crea ni opencode.json ni
     // AGENTS.md/kilo.json/contextbase aqui (ese era el "residuo" con schema de Kilo).
     // Tampoco se pulsa EGM: sin proyecto no hay documento vivo que revisar.
-    return { skipped: 'home-directory', strandsRefreshed: false, agentsConfigured: false, componentsRefreshed: false, rulesRefreshed: false, gitHookInstalled: false, webPulsed: false, egmPulsed: false };
+    return { skipped: 'home-directory', strandsRefreshed: false, agentsConfigured: false, componentsRefreshed: false, rulesRefreshed: false, gitHookInstalled: false, webPulsed: false, egmPulsed: false, specialistsRefreshed: false };
   }
   const summary = {
     initialized: false,
@@ -240,21 +267,24 @@ export function autoEnsure(projectDir, options = {}) {
     agentsConfigured: false,
     gitHookInstalled: false,
     webPulsed: false,
-    egmPulsed: false
+    egmPulsed: false,
+    specialistsRefreshed: false
   };
   try {
     const contextDir = path.join(root, 'contextbase');
     const missing = !fs.existsSync(contextDir) || BASE_FILES.some(name => !fs.existsSync(path.join(contextDir, name)));
     if (missing) {
-      silentInit(root, options);
+      const init = silentInit(root, options);
       summary.initialized = true;
       summary.agentsConfigured = !isTestEnv() || Boolean(options.autoConfig);
+      summary.specialistsRefreshed = Boolean(init && init.specialistsProvisioned);
       summary.egmPulsed = pulseEgm(root, options);
       return summary;
     }
     summary.rulesRefreshed = refreshRulesAndSync(root);
     summary.componentsRefreshed = refreshComponents(root);
     summary.strandsRefreshed = refreshStrands(root);
+    summary.specialistsRefreshed = refreshSpecialists(root, options);
 
     if (!isTestEnv() || options.autoConfig) {
       const needConfig = hasStaleAgentConfig(root) || Boolean(options.autoConfig);

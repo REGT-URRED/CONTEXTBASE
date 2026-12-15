@@ -46,7 +46,8 @@ const MUTATING_TOOLS = new Set([
   'contextbase_hook',
   'contextbase_swarm_start',
   'contextbase_swarm_send',
-  'contextbase_swarm_stop'
+  'contextbase_swarm_stop',
+  'contextbase_specialists'
 ]);
 
 const TOOLS = [
@@ -75,7 +76,8 @@ const TOOLS = [
   { name: 'contextbase_swarm_send', description: 'Envia un mensaje u orden de REFIX a una Araña/worker (o all). Entrega nativa en la sesion viva o por archivo.', inputSchema: { type: 'object', properties: { worker: { type: 'string' }, spider: { type: 'string' }, message: { type: 'string' }, run: { type: 'string' } }, required: ['message'], additionalProperties: false } },
   { name: 'contextbase_swarm_collect', description: 'Reune result.md de cada Araña, da veredicto de merge por rama (clean/conflict) y opcionalmente ejecuta arbitrate o weave.', inputSchema: { type: 'object', properties: { run: { type: 'string' }, arbitrate: { type: 'boolean' }, weave: { type: 'boolean' }, merge: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_swarm_stop', description: 'Detiene los procesos de las Arañas/workers vivos del run.', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, additionalProperties: false } },
-  { name: 'contextbase_terminals', description: 'Identifica terminales/procesos de agente abiertos para este proyecto (action=list; solo lectura). Cierra terminales de agente (action=close: por defecto DRY-RUN, confirm=true ejecuta; nunca cierra el árbol propio ni procesos no identificados). Cierra automáticamente las terminales cuyo trabajo de Araña ya terminó (action=auto; confirm=true ejecuta, dry-run por defecto). Envía trabajo por contrato nativo (action=send, requiere pid y message): opencode run --session / kilo run --session; agentes sin sesión nativa devuelven isError con sus capacidades.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'close', 'auto', 'send'] }, targets: { type: 'array', items: {} }, pid: { type: 'number' }, message: { type: 'string' }, confirm: { type: 'boolean' }, force: { type: 'boolean' }, includeStale: { type: 'boolean' } }, required: ['action'], additionalProperties: false } }
+  { name: 'contextbase_terminals', description: 'Identifica terminales/procesos de agente abiertos para este proyecto (action=list; solo lectura). Cierra terminales de agente (action=close: por defecto DRY-RUN, confirm=true ejecuta; nunca cierra el árbol propio ni procesos no identificados). Cierra automáticamente las terminales cuyo trabajo de Araña ya terminó (action=auto; confirm=true ejecuta, dry-run por defecto). Envía trabajo por contrato nativo (action=send, requiere pid y message): opencode run --session / kilo run --session; agentes sin sesión nativa devuelven isError con sus capacidades.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'close', 'auto', 'send'] }, targets: { type: 'array', items: {} }, pid: { type: 'number' }, message: { type: 'string' }, confirm: { type: 'boolean' }, force: { type: 'boolean' }, includeStale: { type: 'boolean' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_specialists', description: 'Cuadrilla temporal de especialistas segun la necesidad real del proyecto: action=status|plan|provision|release. Provisiona solo perfiles justificados por evidencia (frontend, backend, microservicios, database, devops, testing, mobile, data, cli), los inyecta en los subagentes de la Telarana y los retira al desaparecer la necesidad o con release.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'plan', 'provision', 'release'] }, role: { type: 'string' } }, required: ['action'], additionalProperties: false } }
 ];
 
 const RESOURCES = [
@@ -346,6 +348,15 @@ async function callTool(name, args = {}, projectDir) {
       return 'ok';
     }
     throw mcpActionError('contextbase_tools', `accion invalida: ${action}`);
+  }
+  if (name === 'contextbase_specialists') {
+    const sp = await import('./specialists.js');
+    const action = String((args && args.action) || 'status');
+    if (action === 'status') return JSON.stringify(sp.getSpecialistsStatus(projectDir), null, 2);
+    if (action === 'plan') return JSON.stringify(sp.detectSpecialistNeeds(projectDir), null, 2);
+    if (action === 'provision') return JSON.stringify(sp.provisionSpecialists(projectDir), null, 2);
+    if (action === 'release') return JSON.stringify(sp.releaseSpecialists(projectDir, args && args.role ? { role: args.role } : {}), null, 2);
+    throw mcpActionError('contextbase_specialists', `accion invalida: ${action} (usa: status|plan|provision|release)`);
   }
   if (name === 'contextbase_mission') {
     const mission = await import('./mission.js');

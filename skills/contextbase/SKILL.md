@@ -51,3 +51,12 @@ ContextBase opera de manera 100% automática en OpenCode, Kilo Code, Claude Code
 - `contextbase web flow` y `contextbase web metrics --json` (tablero de Zona de Flujo y ahorro de tokens)
 - `contextbase web weave [--merge]` (verifica que ningún hilo rompa a otro y teje las ramas en `PASS`)
 - `contextbase web collect` y `contextbase web stop`
+
+## Cuadrilla Temporal de Especialistas (`src/specialists.js`)
+
+ContextBase detecta la necesidad real del proyecto (dependencias, manifiestos y archivos) y contrata solo los especialistas que esa construccion requiere, de forma temporal:
+
+- Perfiles: `frontend`, `backend`, `microservices`, `database`, `devops`, `testing`, `mobile`, `data`, `cli`. Un backend puro de microservicios no recibe `frontend`; un frontend puro no recibe `microservices`.
+- Se provisionan solos en `contextbase/specialists/` (`<rol>.md`, `plan.md`, `active.json`). Si el proyecto tiene OpenCode, Kilo Code o Claude Code, cada rol activo se proyecta como subagente nativo en `.opencode/agents/cb-<rol>.md`, `.kilo/agents/cb-<rol>.md` o `.claude/agents/cb-<rol>.md`; OpenCode y Kilo verificados contra sus binarios locales y Claude Code segun su contrato documentado. Cualquier otro host consume los briefs canonicos via digest (plugin/MCP/hooks), Skill y `subagents.json`. Nunca se escribe configuracion global: viven dentro del proyecto y desaparecen con el.
+- La Telarana (`web start` / `swarm start`) selecciona por hilo los perfiles relevantes para sus `assignedFiles` y los inyecta en `subagents.json` (`specialists`, `specialistProfiles`, `specialistDirectives`).
+- El latido (`autoEnsure`, `init`) provisiona y poda automaticamente cuando la necesidad aparece o desaparece. Al cerrar la construccion: `contextbase specialists release [--role <rol>]`; el latido no vuelve a contratar mientras la necesidad no cambie. Tambien disponibles: `contextbase specialists status|plan` y la tool MCP `contextbase_specialists`.

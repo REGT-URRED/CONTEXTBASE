@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(path.resolve(__dirname, '..'), 'bin', 'contextbase.js');
 
 /**
- * Contrato de las 26 tools del servidor MCP. Lista independiente a proposito: si el
+ * Contrato de las 27 tools del servidor MCP. Lista independiente a proposito: si el
  * server renombra o pierde una tool, este test debe notarlo sin leer src/mcp.js.
  */
 const EXPECTED_TOOLS = [
@@ -44,6 +44,7 @@ const EXPECTED_TOOLS = [
   'contextbase_swarm_collect',
   'contextbase_swarm_stop',
   'contextbase_terminals',
+  'contextbase_specialists',
 ];
 
 function tmp(prefix) {
@@ -189,7 +190,7 @@ test('doctor: una linea no-JSON en stdout falla el handshake con "stdout contami
   assert.ok(handshake.detail.includes('contextbase_hook: depurando'), `el detalle debe citar la linea ofensora: ${handshake.detail}`);
 });
 
-test('doctor: un servidor con 25 tools nombra la tool ausente en el detalle', async () => {
+test('doctor: un servidor con una tool menos nombra la tool ausente en el detalle', async () => {
   const tools = EXPECTED_TOOLS.filter((name) => name !== 'contextbase_hook');
   const fixture = writeMcpFixture({ tools });
   const project = tmp('cb-hard-proj-');
@@ -199,7 +200,7 @@ test('doctor: un servidor con 25 tools nombra la tool ausente en el detalle', as
 
   const handshake = findCheck(result, 'mcp-handshake');
   assert.equal(handshake.ok, false, 'faltar una tool debe fallar el handshake');
-  assert.ok(handshake.detail.includes('25 tools'), `el detalle debe informar el conteo: ${handshake.detail}`);
+  assert.ok(handshake.detail.includes(` ${EXPECTED_TOOLS.length - 1} tools`), `el detalle debe informar el conteo: ${handshake.detail}`);
   assert.ok(
     handshake.detail.includes('contextbase_hook'),
     `el detalle debe listar la tool ausente por nombre: ${handshake.detail}`

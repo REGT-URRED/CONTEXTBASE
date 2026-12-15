@@ -43,6 +43,30 @@ ContextBase opera de extremo a extremo sin requerir invocación manual durante e
 - **Identificar y gestionar terminales de agente abiertas para este proyecto:** `contextbase terminals` (list), `contextbase terminals close <pid...|all> [--yes] [--force]` (dry-run por defecto; nunca cierra el árbol propio) y `contextbase terminals send <pid> --message "..."` (opencode y kilo, contrato nativo `run --session`).
 - **Autogestión:** ContextBase cierra solo las terminales de sus propias Arañas cuando el trabajo terminó (`contextbase terminals auto`, y automático en cada hook y en `web collect`) y gestiona el SDK de Strands por sí solo (`contextbase strands sdk --status|--install`; instalación automática en segundo plano al preparar el contexto).
 
+## Cuadrilla Temporal de Especialistas (`src/specialists.js`)
+
+ContextBase detecta la necesidad real del proyecto (dependencias, manifiestos y archivos; nunca supuestos) y provisiona solo los perfiles especialistas que esa construcción requiere, de forma temporal y acotada al proyecto:
+
+| Necesidad detectada | Especialista temporal |
+| :--- | :--- |
+| React, Vue, Svelte, Angular, Next, Vite, Tailwind o componentes `.tsx/.jsx/.vue/.svelte` | `frontend` |
+| Express, Fastify, NestJS, FastAPI, Flask, Django, Go/Rust/Java/PHP/Ruby de servidor o rutas API | `backend` |
+| Varios manifiestos de servicio, `docker-compose` con 2+ servicios, manifiestos k8s o mensajería | `microservices` |
+| ORM/driver de base de datos, migraciones, `.sql`, `schema.prisma` | `database` |
+| Dockerfile, compose, CI/CD, Terraform, k8s, Helm, Nginx o configuración de despliegue | `devops` |
+| Framework o archivos de prueba detectados | `testing` |
+| React Native, Expo, Flutter, Android, iOS o archivos moviles | `mobile` |
+| Notebooks, pandas/torch/tensorflow, dbt o pipelines de datos | `data` |
+| `bin` en `package.json`, librerias CLI o carpeta `bin/`/`cmd/` | `cli` |
+
+- **Automático por latido (`autoEnsure` / `init` / `web start`):** la cuadrilla se provisiona sola cuando hay evidencia. Un proyecto backend puro de microservicios no recibe `frontend`; un proyecto frontend no recibe `microservices`.
+- **Artefactos efímeros dentro del proyecto:** `contextbase/specialists/<rol>.md` (brief con alcance, checklist y evidencia), `contextbase/specialists/plan.md` (planificación y política de vida útil) y `contextbase/specialists/active.json` (manifiesto con hashes). Nunca se escribe configuración global.
+- **Proyección multi-host:** si el proyecto tiene OpenCode, Kilo Code o Claude Code, cada rol activo se materializa como subagente nativo en `.opencode/agents/cb-<rol>.md` (`mode: subagent`), `.kilo/agents/cb-<rol>.md` (`mode: subagent`) o `.claude/agents/cb-<rol>.md` (`name`/`description`). OpenCode y Kilo fueron verificados contra sus binarios locales; Claude Code sigue su contrato documentado de subagentes. Cualquier otro host (Cursor, Windsurf, Codex, Gemini, Cline, Continue, Aider, Copilot, Goose, Amp, Pi, Hermes, etc.) consume los briefs canónicos vía el digest inyectado por plugin/MCP/hooks, la Skill y `subagents.json` en la Telaraña.
+- **Inyección en la Telaraña:** `startWeb`/`startSwarm` selecciona por hilo los especialistas relevantes para sus `assignedFiles`, los agrega a `subagents.json` (`specialists`, `specialistProfiles` y `specialistDirectives` en el Constructor Focalizado) y los hidrata en cada worktree.
+- **Retiro automático y final:** si la necesidad desaparece, el siguiente latido retira el rol (`released`). Al cerrar la construcción, `contextbase specialists release` retira la cuadrilla completa y registra la supresión para que el latido no la re-contrate mientras la necesidad no cambie. Si se elimina la carpeta del proyecto, la cuadrilla y sus agentes desaparecen con ella.
+- **Nunca pisa archivos del usuario:** solo escribe y borra archivos con marca de ContextBase; un archivo homónimo ajeno se reporta como conflicto.
+- **Comandos:** `contextbase specialists status|plan|provision|release [--role <rol>] [--json]` y tool MCP `contextbase_specialists`.
+
 ---
 
 ## Instalación
@@ -131,12 +155,13 @@ src/cli_extra.js        comandos de Telaraña (web/telarana/swarm), arbitraje, f
 src/web.js              motor de Telaraña: decomposePrey, hydrateWorktreeMemory, subagents.json, Árbitro Automático y Economía de Tokens
 src/swarm.js            gestión de worktrees, ramas, estado espejado y sesiones de Arañas
 src/swarm-agents.js     lanzadores por terminal para OpenCode y Kilo Code
+src/specialists.js      detección de necesidad, provisión temporal de especialistas por proyecto, plan y retiro automático
 src/terminals.js        control de terminales de agente abiertas (list/close/send) con protección propia
 src/auto.js             automatización silenciosa, auto-reparación de configs y pulso de Telaraña
 src/autoconfig.js       autoconfiguración resiliente de MCP, permisos y plugins (OpenCode, Kilo, Claude, Cursor)
 src/watcher.js          observador en tiempo real, sincronización del árbol de trabajo y arbitraje continuo
 src/hooks.js            hooks Git y ejecutor de ciclo de vida (session-start, post-tool, session-stop, web-pulse)
-src/mcp.js              servidor MCP stdio (26 tools, resources, prompts, instrucciones vivas y watcher)
+src/mcp.js              servidor MCP stdio (27 tools, resources, prompts, instrucciones vivas y watcher)
 src/scanner.js          escaneo, metadatos, Repomix, redacción
 src/generator.js        documentos y bloque sincronizado
 src/maintenance.js      inventario, frescura y brechas

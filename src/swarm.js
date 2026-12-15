@@ -15,6 +15,7 @@ import {
   syncRunMirror,
   writeFlowAndMetrics,
 } from './web.js';
+import { provisionSpecialists, readSpecialists, specialistsForFiles } from './specialists.js';
 
 const SWARM_DIR = 'contextbase/swarm';
 const WEB_DIR = 'contextbase/web';
@@ -208,6 +209,9 @@ export function taskPacket({ run, worker, worktree, branch, task }) {
     task,
     worker.preySegment && worker.preySegment !== task ? `\r\n### Enfoque de tu Hilo\r\n${worker.preySegment}` : '',
     '',
+    worker.specialists && worker.specialists.length
+      ? `## Especialistas Temporales Asignados\nPerfiles activos para este hilo: ${worker.specialists.join(', ')} (leer \`contextbase/specialists/<rol>.md\`).`
+      : '',
     '## Cadena Estricta de 3 Subagentes Secuenciales (Prohibido Anidar Subagentes)',
     `Lee \`${worker.subagents || 'subagents.json'}\` y ejecuta en orden estricto dentro de esta misma terminal:`,
     '1. **Explorador de Hilo (25% presupuesto):** Lee solo `contextbase/` y tus archivos asignados.',
@@ -235,11 +239,16 @@ export function taskPacket({ run, worker, worktree, branch, task }) {
 export function killProcessTree(pid) {
   if (!pid) return;
   if (process.platform === 'win32') {
+    let treeKilled = false;
     try {
-      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10000 });
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 4000 });
+      treeKilled = true;
     } catch {
-      // el proceso ya no existe: se reintenta el barrido por PPID
+      // el proceso ya no existe o taskkill no pudo: se intenta el barrido por PPID
     }
+    // taskkill /T /F ya elimina el arbol completo. El barrido PowerShell es solo respaldo
+    // y va acotado: un timeout de agente no debe quedar bloqueado por carga del sistema.
+    if (treeKilled) return;
     try {
       execFileSync(
         'powershell.exe',
@@ -251,7 +260,7 @@ export function killProcessTree(pid) {
             `$kids=Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ParentProcessId } | Select-Object -ExpandProperty ProcessId;` +
             `if(-not $kids){break}; $ids=$kids; foreach($k in $ids){ Stop-Process -Id $k -Force -ErrorAction SilentlyContinue } }`,
         ],
-        { stdio: 'ignore', windowsHide: true, timeout: 20000 }
+        { stdio: 'ignore', windowsHide: true, timeout: 4000 }
       );
     } catch {
       // barrido best-effort: si falla no se propaga el error
@@ -464,6 +473,14 @@ export function startSwarm(options = {}, deps) {
 
   const tokenEconomy = calculateTokenEconomy(cwd, planned, task);
 
+  // Cuadrilla temporal: se provisiona sola segun la necesidad real del proyecto antes de repartir hilos.
+  let activeSpecialists = [];
+  try {
+    provisionSpecialists(cwd);
+    const manifest = readSpecialists(cwd);
+    activeSpecialists = manifest && Array.isArray(manifest.roles) ? manifest.roles : [];
+  } catch {}
+
   const state = {
     run,
     philosophy: PHILOSOPHY,
@@ -482,12 +499,29 @@ export function startSwarm(options = {}, deps) {
 
   for (const w of planned) {
     const wDir = path.join(dir, w.id);
+    let workerSpecialists = [];
+    try {
+      workerSpecialists = specialistsForFiles(cwd, w.assignedFiles || [], activeSpecialists);
+      if (!workerSpecialists.length && activeSpecialists.length) {
+        workerSpecialists = activeSpecialists.slice(0, 2).map((role) => ({
+          id: role.id,
+          name: role.name,
+          color: role.color || null,
+          focus: role.focus || '',
+          brief: role.file || `contextbase/specialists/${role.id}.md`
+        }));
+      }
+    } catch {
+      workerSpecialists = [];
+    }
+    w.specialists = workerSpecialists.map((role) => role.id);
     const subagentsSpec = buildSequentialSubagents({
       run,
       workerId: w.id,
       spiderName: w.spiderName,
       preySegment: w.preySegment,
       assignedFiles: w.assignedFiles,
+      specialists: workerSpecialists,
     });
     const subagentsJson = JSON.stringify(subagentsSpec, null, 2) + '\r\n';
     const packetText = taskPacket({
@@ -629,6 +663,7 @@ export function swarmStatus({ cwd, run }, deps) {
       reported: reported ? reported.state : null,
       resultExists,
       verdict: w.verdict || null,
+      specialists: Array.isArray(w.specialists) ? w.specialists : [],
       retries: Number(w.retries || 0),
       pid: w.pid ?? null,
     };

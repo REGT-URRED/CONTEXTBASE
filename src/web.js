@@ -237,11 +237,20 @@ export function decomposePrey(cwd, prey, spiderCount = 2) {
  * Construye la cadena estricta de 3 subagentes secuenciales por terminal (subagents.json)
  * con presupuesto acotado de tokens y prohibición de subagentes recursivos descontrolados.
  */
-export function buildSequentialSubagents({ run, workerId, spiderName, preySegment, assignedFiles = [], tokenBudget = 2400 }) {
+export function buildSequentialSubagents({ run, workerId, spiderName, preySegment, assignedFiles = [], tokenBudget = 2400, specialists = [] }) {
   const bTotal = Math.max(600, Number(tokenBudget || 2400));
   const bExplore = Math.round(bTotal * 0.25);
   const bBuild = Math.round(bTotal * 0.5);
   const bVerify = bTotal - bExplore - bBuild;
+  const profiles = (Array.isArray(specialists) ? specialists : [])
+    .filter((item) => item && item.id)
+    .map((item) => ({
+      id: String(item.id),
+      name: item.name || String(item.id),
+      focus: item.focus || '',
+      brief: item.brief || `contextbase/specialists/${item.id}.md`
+    }));
+  const briefs = profiles.map((profile) => profile.brief);
 
   return {
     schemaVersion: '1.5.0',
@@ -251,6 +260,7 @@ export function buildSequentialSubagents({ run, workerId, spiderName, preySegmen
     spiderName: spiderName || `araña-${workerId}`,
     executionMode: 'strict-sequential',
     allowNestedSubagents: false,
+    specialists: profiles,
     tokenBudget: {
       total: bTotal,
       explorer: bExplore,
@@ -268,6 +278,7 @@ export function buildSequentialSubagents({ run, workerId, spiderName, preySegmen
           'contextbase/fundamentos.md',
           'contextbase/tasklist.md',
           'contextbase/componentes.md',
+          ...briefs,
           ...assignedFiles.slice(0, 25),
         ],
         expectedOutput: 'Mapa conciso de puntos exactos a modificar dentro del hilo asignado.',
@@ -280,7 +291,10 @@ export function buildSequentialSubagents({ run, workerId, spiderName, preySegmen
         tokenBudget: bBuild,
         objective: preySegment,
         editableFiles: assignedFiles,
-        expectedOutput: 'Cambios limpios aplicados en el worktree respetando las fronteras del hilo.',
+        specialistProfiles: profiles.map((profile) => profile.id),
+        specialistBriefs: briefs,
+        specialistDirectives: profiles.map((profile) => `Aplicar ${profile.name} (${profile.brief}): ${profile.focus}`),
+        expectedOutput: 'Cambios limpios aplicados en el worktree respetando las fronteras del hilo y los perfiles especialistas asignados.',
       },
       {
         order: 3,
@@ -355,6 +369,23 @@ export function hydrateWorktreeMemory(rootCwd, worktreeRel, spiderMeta = {}) {
   writeAtomic(spiderContextFile, JSON.stringify(spiderPayload, null, 2) + '\n');
   hydratedFiles.push('contextbase/.spider-context.json');
 
+  // Copiar la cuadrilla temporal de especialistas (si existe) al worktree
+  const srcSpecialists = path.join(srcCb, 'specialists');
+  if (fs.existsSync(srcSpecialists)) {
+    try {
+      const dstSpecialists = path.join(dstCb, 'specialists');
+      fs.mkdirSync(dstSpecialists, { recursive: true });
+      for (const entry of fs.readdirSync(srcSpecialists)) {
+        const s = path.join(srcSpecialists, entry);
+        const d = path.join(dstSpecialists, entry);
+        if (fs.statSync(s).isFile()) {
+          fs.copyFileSync(s, d);
+          hydratedFiles.push(`contextbase/specialists/${entry}`);
+        }
+      }
+    } catch {}
+  }
+
   // Copiar configuraciones de agentes para que la terminal del worktree sea 100% autónoma
   const agentConfigs = ['opencode.json', 'kilo.json', '.mcp.json', 'AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules'];
   for (const cfg of agentConfigs) {
@@ -385,6 +416,22 @@ export function hydrateWorktreeMemory(rootCwd, worktreeRel, spiderMeta = {}) {
         hydratedFiles.push(parts.join('/'));
       } catch {}
     }
+  }
+
+  // Copiar agentes especialistas de OpenCode/Kilo/Claude (cb-*.md) al worktree si existen
+  for (const hostAgents of [['.opencode', 'agents'], ['.kilo', 'agents'], ['.claude', 'agents']]) {
+    const srcAgents = path.join(root, ...hostAgents);
+    if (!fs.existsSync(srcAgents)) continue;
+    try {
+      for (const entry of fs.readdirSync(srcAgents)) {
+        if (!/^cb-[a-z0-9_-]+\.md$/i.test(entry)) continue;
+        const s = path.join(srcAgents, entry);
+        const d = path.join(wtAbs, ...hostAgents, entry);
+        fs.mkdirSync(path.dirname(d), { recursive: true });
+        fs.copyFileSync(s, d);
+        hydratedFiles.push(`${hostAgents.join('/')}/${entry}`);
+      }
+    } catch {}
   }
 
   return { hydrated: true, files: hydratedFiles, spiderContextFile };

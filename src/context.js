@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { check as guardCheck } from './guard.js';
 import { latestRun, readState } from './swarm.js';
+import { collectSpecialistsState } from './specialists.js';
 
 export const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.gemini/rules/contextbase.md', '.agents/rules/contextbase.md'];
 
@@ -137,6 +138,7 @@ export function collectState(projectDir) {
     rules: ruleVersions(projectDir),
     web: collectWebSummary(projectDir),
     egm: collectEgmState(projectDir),
+    specialists: (() => { try { return collectSpecialistsState(projectDir); } catch { return null; } })(),
     guard: (() => { try { const r = guardCheck(projectDir); return { status: r.status, drifts: (r.drifts || []).map(d => ({ file: d.file, kind: d.kind })) }; } catch { return { status: 'unknown', drifts: [] }; } })()
   };
 }
@@ -202,6 +204,13 @@ export function buildDigest(state, ownVersion) {
     lines.push(`- Run activo: ${state.web.run} | Flujo: ${state.web.flowState} | Arañas: ${state.web.spiders} | Ahorro tokens: ${state.web.savingsPct ?? 80}%`);
   } else {
     lines.push('- Orquestacion aislada por worktrees y Árbitro Automático (PASS/REFIX/RERUN/FAIL). Ver: contextbase web flow');
+  }
+  if (state.specialists && state.specialists.roles && state.specialists.roles.length) {
+    lines.push('');
+    lines.push('## Cuadrilla de Especialistas (temporal)');
+    const names = state.specialists.roles.map((role) => role.id).join(', ');
+    lines.push(`- Activos (${state.specialists.count}): ${names} -> contextbase/specialists/<rol>.md`);
+    lines.push('- Se provisionan solos por necesidad del proyecto; al cerrar: contextbase specialists release');
   }
   lines.push('');
   lines.push('## Salud');

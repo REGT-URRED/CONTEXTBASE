@@ -19,6 +19,7 @@ import {
   runAutopilotCycle,
   verifyAgentObedience,
 } from './control.js';
+import { detectSpecialistNeeds, getSpecialistsStatus, provisionSpecialists, releaseSpecialists } from './specialists.js';
 import { fileURLToPath } from 'node:url';
 import { applySandbox, listSandboxes, removeSandbox, runInSandbox } from './sandbox.js';
 
@@ -141,6 +142,10 @@ export async function runExtra(command, args, cwd) {
 
   if (command === 'agents') {
     return runAgentsCommand(args, cwd);
+  }
+
+  if (command === 'specialists' || command === 'especialistas' || command === 'cuadrilla') {
+    return runSpecialistsCommand(args, cwd);
   }
 
   if (command === 'egm') {
@@ -698,6 +703,110 @@ export function runAgentsCommand(args, cwd) {
     const mode = a.nativeSwarmVerified ? c.green + 'nativo+universal' + c.reset : c.cyan + 'universal (--universal)' + c.reset;
     console.log(`  - ${c.bold}${a.id.padEnd(10)}${c.reset} (${a.displayName.padEnd(24)}) [${mode}] -> ${c.dim}${a.commandTemplate}${c.reset}`);
   }
+  return true;
+}
+
+function specialistsHelp(c) {
+  const lines = [];
+  lines.push(c.bold + 'Cuadrilla Temporal de Especialistas (contextbase specialists)' + c.reset);
+  lines.push('  status [--json]                 Estado actual: activos, detectados y supresion.');
+  lines.push('  plan [--json]                   Solo detecta necesidades y muestra el plan sin escribir nada.');
+  lines.push('  provision [--json]              Provisiona la cuadrilla segun la necesidad real del proyecto.');
+  lines.push('  release [--role <rol>] [--json] Retira la cuadrilla completa (o un rol) y evita re-contratarla mientras la necesidad no cambie.');
+  return lines.join('\n');
+}
+
+export function runSpecialistsCommand(args, cwd) {
+  cwd = cwd || process.cwd();
+  const sub = args[1] && !args[1].startsWith('--') && !args[1].startsWith('-') ? args[1] : 'status';
+  const flags = parseFlags(args.slice(1));
+  const json = Boolean(flags.json);
+
+  if (flags.help || args.slice(1).some((a) => a === '-h')) {
+    console.log(specialistsHelp(c));
+    return true;
+  }
+
+  if (sub === 'status') {
+    const status = getSpecialistsStatus(cwd);
+    if (json) {
+      console.log(JSON.stringify(status, null, 2));
+      return true;
+    }
+    console.log(c.bold + 'Cuadrilla Temporal de Especialistas :: ' + status.project + c.reset);
+    console.log('  Directorio: ' + status.directory + (status.hosts.length ? ' | Hosts: ' + status.hosts.join(', ') : ''));
+    if (status.active.length) {
+      console.log(c.green + '  Activos (' + status.active.length + '):' + c.reset);
+      for (const role of status.active) {
+        console.log('    - ' + role.id + ' -> ' + (role.file || '(sin archivo)'));
+        for (const item of role.evidence || []) console.log('        evidencia: ' + item);
+      }
+    } else {
+      console.log(c.dim + '  Sin especialistas activos.' + c.reset);
+    }
+    if (status.detected.length && !status.active.length) {
+      console.log('  Detectados (' + status.detected.length + '): ' + status.detected.map((item) => item.id).join(', '));
+      console.log('  Provisionar con: contextbase specialists provision');
+    }
+    if (status.manifestCorrupt) console.log(c.yellow + '  Aviso: active.json corrupto; se ignora el manifiesto y se conservan archivos ajenos.' + c.reset);
+    if (status.released && (status.released.fingerprint || status.released.roles)) {
+      console.log(c.dim + '  Retiro registrado: el latido no re-contrata mientras la necesidad no cambie.' + c.reset);
+    }
+    return true;
+  }
+
+  if (sub === 'plan') {
+    const detection = detectSpecialistNeeds(cwd);
+    if (json) {
+      console.log(JSON.stringify(detection, null, 2));
+      return true;
+    }
+    console.log(c.bold + 'Plan de Cuadrilla Temporal (solo lectura) :: ' + detection.project + c.reset);
+    console.log('  Huella de necesidad: ' + detection.fingerprint + ' | Archivos analizados: ' + detection.totalFiles);
+    if (!detection.needs.length) {
+      console.log(c.dim + '  Sin necesidades detectadas: no se provisionara ningun especialista.' + c.reset);
+    } else {
+      for (const need of detection.needs) {
+        console.log('  - ' + c.cyan + need.id.padEnd(12) + c.reset + ' ' + need.focus);
+        for (const item of need.evidence) console.log('      evidencia: ' + item);
+      }
+      console.log(c.dim + '  Para aplicarlo: contextbase specialists provision' + c.reset);
+    }
+    return true;
+  }
+
+  if (sub === 'provision') {
+    const result = provisionSpecialists(cwd);
+    if (json) {
+      console.log(JSON.stringify(result, null, 2));
+      return true;
+    }
+    console.log(c.bold + 'Cuadrilla provisionada :: ' + cwd + c.reset);
+    console.log('  Nuevos: ' + (result.added.join(', ') || '-') + ' | Vigentes: ' + (result.kept.join(', ') || '-') + ' | Retirados: ' + (result.released.join(', ') || '-'));
+    for (const role of result.roles) console.log(c.green + '  + ' + role.id + c.reset + ' -> ' + role.file);
+    for (const conflict of result.conflicts) console.log(c.yellow + '  ! conflicto: ' + conflict.path + ' (' + conflict.reason + ')' + c.reset);
+    if (result.roles.length) console.log(c.dim + '  Plan: ' + result.planFile + ' | Manifiesto: ' + result.manifestFile + c.reset);
+    return true;
+  }
+
+  if (sub === 'release') {
+    const role = flags.role || flags.rol || (args[2] && !args[2].startsWith('--') ? args[2] : null);
+    const result = releaseSpecialists(cwd, role ? { role: String(role) } : {});
+    if (json) {
+      console.log(JSON.stringify(result, null, 2));
+      return true;
+    }
+    console.log(c.bold + 'Cuadrilla retirada' + (role ? ' (rol ' + role + ')' : '') + c.reset);
+    console.log('  Archivos eliminados: ' + (result.filesRemoved.join(', ') || '-'));
+    console.log('  Roles retirados: ' + (result.rolesRemoved.join(', ') || '-') + (result.remaining.length ? ' | Restantes: ' + result.remaining.join(', ') : ''));
+    if (result.skippedFiles && result.skippedFiles.length) {
+      for (const item of result.skippedFiles) console.log(c.yellow + '  ! conservado: ' + item.path + ' (' + item.reason + ')' + c.reset);
+    }
+    console.log(c.dim + '  No vuelve a activarse por latido hasta que la necesidad del proyecto cambie (o uses provision).' + c.reset);
+    return true;
+  }
+
+  failUsage('specialists', 'subcomando desconocido: ' + sub + ' (usa: status|plan|provision|release)', cwd);
   return true;
 }
 

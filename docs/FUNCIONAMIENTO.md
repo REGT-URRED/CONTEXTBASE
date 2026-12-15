@@ -65,9 +65,16 @@ través de cinco capas coordinadas:
 - `kilo.json`, `.kilo/rules/contextbase.md` y `.kilo/plugins/contextbase-auto.js`: configuración MCP, permisos, reglas y plugin automático para Kilo Code.
 - `.mcp.json`: configuración MCP estándar para Claude Code y clientes compatibles.
 
+- `contextbase/specialists/`: cuadrilla temporal de especialistas provisionada segun la necesidad real del proyecto (`active.json`, `plan.md`, `<rol>.md` y `released.json` si se retiro).
+- `.opencode/agents/cb-<rol>.md`: proyeccion de cada especialista activo como subagente real de OpenCode dentro del proyecto (se retira con la cuadrilla).
+- `.kilo/agents/cb-<rol>.md`: proyeccion equivalente para Kilo Code (verificado con `kilo agent list` y `kilo debug agent`).
+- `.claude/agents/cb-<rol>.md`: proyeccion para Claude Code con frontmatter `name`/`description` (contrato documentado de subagentes).
+- En hosts sin contrato nativo (Cursor, Windsurf, Codex, Gemini, Cline, Continue, Aider, Copilot, Goose, Amp, Pi, Hermes, etc.) la cuadrilla se consume desde los briefs canonicos, el digest inyectado por plugin/MCP/hooks, la Skill y `subagents.json` en la Telarana; nunca se escribe configuracion global.
+
 ## 4. Comandos de automatización y diagnóstico
 
 - `contextbase auto` (o `contextbase setup`): repara o instala toda la configuración automática local y global (`--global`), y opcionalmente lanza el demonio observador (`--watch`).
 - `contextbase watch [start|stop|status]`: gestiona el demonio observador en segundo plano.
 - `contextbase hook-run <session-start|post-tool|session-stop|post-commit>`: endpoint invocado automáticamente por los plugins y hooks.
 - `contextbase status --check`: devuelve código 1 ante brechas `critical`/`high`, informe vencido, reglas desactualizadas o deriva del guardia.
+- `contextbase specialists status|plan|provision|release [--role <rol>] [--json]`: cuadrilla temporal de especialistas. `plan` solo detecta necesidades; `provision` aplica; `release` retira la cuadrilla (o un rol) y evita que el latido la re-contrate mientras la necesidad no cambie. El latido (`autoEnsure`, `init`, `web start`) provisiona y poda automaticamente, y los subagentes de la Telarana reciben los perfiles relevantes de su hilo.

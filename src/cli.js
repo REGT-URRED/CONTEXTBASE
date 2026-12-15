@@ -22,6 +22,7 @@ import { prepareStrandsContext } from './strands.js';
 import { autoConfigureProject, autoConfigureGlobal, reportConfigError } from './autoconfig.js';
 import { startWatcher, startDaemonWatcher, stopDaemonWatcher, statusDaemonWatcher, syncWorkspaceChanges } from './watcher.js';
 import { PHILOSOPHY } from './web.js';
+import { provisionSpecialists } from './specialists.js';
 
 // Estilos ANSI sin dependencias
 const c = {
@@ -108,6 +109,7 @@ function showHelp() {
   console.log(`  ${c.cyan}auto${c.reset} | ${c.cyan}setup${c.reset}          Configura ejecución 100% automática (MCP, plugins, permisos, hooks).`);
   console.log(`  ${c.cyan}watch${c.reset} [start|stop|status] Observador en segundo plano que sincroniza y arbitra en tiempo real.`);
   console.log(`  ${c.cyan}web${c.reset} | ${c.cyan}telarana${c.reset} | ${c.cyan}swarm${c.reset}  Red de Agentes en Telaraña (start|arbitrate|flow|metrics|weave|status|send|collect|stop).`);
+  console.log(`  ${c.cyan}specialists${c.reset} [status|plan|provision|release]  Cuadrilla temporal de especialistas segun la necesidad real del proyecto.`);
   console.log(`  ${c.cyan}status${c.reset} | ${c.cyan}check${c.reset}        Muestra el estado visual de la memoria, tareas y Telaraña.`);
   console.log(`  ${c.cyan}pack${c.reset} [archivo]        Empaqueta el código fuente estilo Repomix en un solo archivo.`);
   console.log(`  ${c.cyan}audit${c.reset}               Regenera el inventario de componentes y verifica brechas de seguridad (componentes.md).`);
@@ -203,6 +205,17 @@ export async function runInit(targetDir = process.cwd(), options = {}) {
       console.log(`      ${c.green}✓ Configurado automáticamente:${c.reset} ${af}`);
     }
   } catch {}
+  try {
+    const cuadrilla = provisionSpecialists(targetDir);
+    for (const role of cuadrilla.roles) {
+      console.log(`      ${c.green}✓ Especialista temporal provisionado:${c.reset} ${role.id} -> ${role.file}`);
+    }
+    for (const conflict of cuadrilla.conflicts) {
+      console.log(`      ${c.yellow}! Conflicto de especialista:${c.reset} ${conflict.path} (${conflict.reason})`);
+    }
+  } catch (e) {
+    console.log(`      ${c.dim}Nota: cuadrilla de especialistas omitida (${e.message})${c.reset}`);
+  }
   const rulesUpdated = injectAgentRules(targetDir);
   for (const r of rulesUpdated) {
     console.log(`      ${c.green}✓ Regla de actualización obligatoria inyectada en:${c.reset} ${r}`);

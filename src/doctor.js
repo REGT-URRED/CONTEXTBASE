@@ -12,8 +12,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /**
- * Contrato exacto de tools del servidor MCP (26). El conteo solo no alcanza: un server
- * que expone 26 tools con una renombrada deja al agente sin la tool real.
+ * Contrato exacto de tools del servidor MCP (27). El conteo solo no alcanza: un server
+ * que expone 27 tools con una renombrada deja al agente sin la tool real.
  * Mantener en sincronia con TOOLS de src/mcp.js.
  */
 const EXPECTED_MCP_TOOLS = [
@@ -43,6 +43,7 @@ const EXPECTED_MCP_TOOLS = [
   'contextbase_swarm_collect',
   'contextbase_swarm_stop',
   'contextbase_terminals',
+  'contextbase_specialists',
 ];
 
 /** Tiempo maximo del handshake MCP completo (initialize + tools/list + salida limpia). */

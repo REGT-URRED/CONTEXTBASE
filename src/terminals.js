@@ -49,19 +49,37 @@ function defaultDeps() {
     return {
       listProcesses() {
         const script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ConvertTo-Json -Compress -Depth 3';
-        const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-          encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
-        }).trim();
-        if (!out) return [];
-        let arr = JSON.parse(out);
-        if (!Array.isArray(arr)) arr = [arr];
-        return arr.map(p => ({
-          pid: Number(p.ProcessId),
-          ppid: Number(p.ParentProcessId) || 0,
-          exe: String(p.Name || ''),
-          commandLine: String(p.CommandLine || ''),
-          createdAt: p.CreationDate || null,
-        }));
+        try {
+          const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+            encoding: 'utf8', timeout: 12000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,
+          }).trim();
+          if (!out) return [];
+          let arr = JSON.parse(out);
+          if (!Array.isArray(arr)) arr = [arr];
+          return arr.map(p => ({
+            pid: Number(p.ProcessId),
+            ppid: Number(p.ParentProcessId) || 0,
+            exe: String(p.Name || ''),
+            commandLine: String(p.CommandLine || ''),
+            createdAt: p.CreationDate || null,
+          }));
+        } catch {
+          // Degradacion acotada: si CIM/PowerShell se cuelga bajo carga, tasklist
+          // sigue dando nombres y PIDs de procesos (sin linea de comandos).
+          try {
+            const csv = execFileSync('tasklist', ['/FO', 'CSV', '/NH'], {
+              encoding: 'utf8', timeout: 5000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+            });
+            const rows = [];
+            for (const line of csv.split(/\r?\n/)) {
+              const match = line.match(/^"([^"]+)","(\d+)"/);
+              if (match) rows.push({ pid: Number(match[2]), ppid: 0, exe: match[1], commandLine: '', createdAt: null });
+            }
+            return rows;
+          } catch {
+            return [];
+          }
+        }
       },
       kill(pid, force) {
         execFileSync('taskkill', force ? ['/F', '/PID', String(pid)] : ['/PID', String(pid)], {
