@@ -16,9 +16,11 @@ const SKILL_ROOTS = [
 // se reporta igual con 0 para que el hueco sea visible.
 const PRINCIPAL = [
   { id: 'superpowers', label: 'Superpowers', match: (name, pkg) => pkg === 'superpowers' },
-  { id: 'ponytail', label: 'Ponytail', match: (name, pkg) => pkg === '@dietrichgebert/ponytail' || name === 'ponytail' || name.startsWith('ponytail-') },
+  { id: 'ponytail', label: 'Ponytail (reemplazable por contextbase lean)', match: (name, pkg) => pkg === '@dietrichgebert/ponytail' || name === 'ponytail' || name.startsWith('ponytail-') },
   { id: 'antislop', label: 'Antislop', match: name => name === 'antislop' || name.startsWith('antislop-') },
-  { id: 'contextbase', label: 'ContextBase', match: (name, pkg) => name === 'contextbase' || pkg === 'contextbase' },
+  { id: 'gentle-ai', label: 'Gentle-AI (reemplazable por contextbase)', match: (name, pkg) => pkg === 'gentle-ai' || name === 'gentle-ai' || name.startsWith('sdd-') || name.startsWith('jd-') },
+  { id: 'engram', label: 'Engram (reemplazable por contextbase memory)', match: (name, pkg) => pkg === 'engram' || name === 'engram' },
+  { id: 'contextbase', label: 'ContextBase', match: (name, pkg) => name === 'contextbase' || name.startsWith('contextbase-') || pkg === 'contextbase' },
   { id: 'officecli', label: 'OfficeCLI', match: (name, pkg) => name === 'officecli' || pkg === 'officecli' },
 ];
 
@@ -152,8 +154,9 @@ export function scan() {
     }
   }
   for (const [name, where] of seen) {
-    // contextbase se sincroniza intencionalmente en multiples CLIs para disponibilidad universal
-    if (name.toLowerCase() === 'contextbase') continue;
+    // Las skills propias de ContextBase se sincronizan intencionalmente entre CLIs.
+    const lowName = name.toLowerCase();
+    if (lowName === 'contextbase' || lowName.startsWith('contextbase-')) continue;
     if (where.length > 1) duplicated.push({ name, where });
   }
 

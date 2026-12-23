@@ -1,6 +1,6 @@
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { writeAtomic } from './fsutil.js';
 
 const MAX_DEPS_INVENTORY = 40;
@@ -36,13 +36,37 @@ function run(cmd, cwd, timeout = 30000) {
   return result.stdout;
 }
 
+function splitCommand(cmd) {
+  const tokens = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let match;
+  while ((match = re.exec(String(cmd || ''))) !== null) {
+    tokens.push(match[1] ?? match[2] ?? match[3]);
+  }
+  return tokens;
+}
+
 /**
  * Igual que `run` pero distingue un timeout de un "no esta instalado": ambos devuelven
  * stdout null y el presupuesto necesita saber cual fue para cortar el escaneo.
  */
 function runDetailed(cmd, cwd, timeout) {
+  const parts = splitCommand(cmd);
+  if (!parts.length) return { stdout: null, timedOut: false };
+  const bin = parts[0];
+  const args = parts.slice(1);
+  const useCmdShim = process.platform === 'win32' && /^(npm|npx|pnpm|yarn|pip|pip-audit)$/i.test(bin);
+  const execBin = useCmdShim ? (process.env.ComSpec || 'cmd.exe') : bin;
+  const execArgs = useCmdShim ? ['/d', '/s', '/c', bin, ...args] : args;
   try {
-    const stdout = execSync(cmd, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout });
+    const stdout = execFileSync(execBin, execArgs, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout,
+      windowsHide: true,
+      shell: false
+    });
     return { stdout, timedOut: false };
   } catch (e) {
     // npm outdated / pip audit terminan con código != 0 en resultados positivos: devolver stdout si existe

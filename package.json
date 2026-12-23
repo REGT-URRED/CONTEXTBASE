@@ -1,7 +1,7 @@
 {
   "name": "contextbase",
-  "version": "1.5.0",
-  "description": "Sistema minimalista y universal de memoria persistente automática para proyectos y agentes de código (OpenCode, Kilo Code, Claude Code, Cursor, Antigravity, etc.)",
+  "version": "2.0.0",
+  "description": "Plataforma autonoma y adaptativa de memoria persistente estructurada, disciplina Lean, SDD adaptativo, revision 4R, EGM, especialistas y Telarana para OpenCode y cualquier agente de codigo.",
   "type": "module",
   "main": "src/index.js",
   "bin": {

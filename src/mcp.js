@@ -17,7 +17,8 @@ const EXPORT_TYPES = new Set(['estado', 'digest']);
 const EXPORT_FORMATS = new Set(['json', 'html']);
 const LIFECYCLE_EVENTS = new Set([
   'session-start', 'digest', 'web-pulse', 'task-add', 'task-done',
-  'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout'
+  'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout',
+  'compaction', 'user-prompt', 'lean-mode'
 ]);
 
 function mcpParamError(op, detail) {
@@ -47,7 +48,10 @@ const MUTATING_TOOLS = new Set([
   'contextbase_swarm_start',
   'contextbase_swarm_send',
   'contextbase_swarm_stop',
-  'contextbase_specialists'
+  'contextbase_specialists',
+  'contextbase_memory',
+  'contextbase_lean',
+  'contextbase_sdd'
 ]);
 
 const TOOLS = [
@@ -62,7 +66,7 @@ const TOOLS = [
   { name: 'contextbase_snapshot', description: 'Crea punto de restauracion de archivos base.', inputSchema: { type: 'object', properties: { note: { type: 'string' } }, additionalProperties: false } },
   { name: 'contextbase_restore', description: 'Restaura archivos base desde snapshot (id opcional).', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false } },
   { name: 'contextbase_tools', description: 'Lista/habilita/deshabilita herramientas del registro o consulta/registra agentes universales y control soberano.', inputSchema: { type: 'object', properties: { action: { type: 'string' }, name: { type: 'string' }, cmd: { type: 'string' }, intent: { type: 'string' } }, additionalProperties: false } },
-  { name: 'contextbase_review', description: 'Review tipo thermos: modo prepare arma diff + contenidos + intencion + los 2 prompts de revisor; modo prompts devuelve solo prompts; modo merge fusiona dos reportes.', inputSchema: { type: 'object', properties: { mode: { type: 'string' }, base: { type: 'string' }, intent: { type: 'string' }, reports: { type: 'array', items: { type: 'string' } } }, additionalProperties: false } },
+  { name: 'contextbase_review', description: 'Review de codigo: prepare (thermos), 4r (R1-R4), judgment (2 jueces ciegos), refute (refutador adversarial), fix (correccion quirurgica), prompts o merge.', inputSchema: { type: 'object', properties: { mode: { type: 'string' }, base: { type: 'string' }, intent: { type: 'string' }, reports: { type: 'array', items: { type: 'string' } }, findings: { type: 'array', items: { type: 'string' } }, report: { type: 'string' } }, additionalProperties: false } },
   { name: 'contextbase_redundancy', description: 'Detecta redundancia en el entorno global: skills duplicados entre ubicaciones, referencias rotas en commands/agents, bloques de AGENTS.md y MCP duplicados.', inputSchema: { type: 'object', properties: { json: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_slop', description: 'Delivery gate antislop: escanea las lineas agregadas del diff con reglas heuristas de copy, comentarios y estructura.', inputSchema: { type: 'object', properties: { base: { type: 'string' }, json: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_export', description: 'Exporta el estado o digest del proyecto en formato JSON o HTML.', inputSchema: { type: 'object', properties: { type: { type: 'string', description: 'estado o digest' }, format: { type: 'string', description: 'json o html' }, output: { type: 'string', description: 'ruta de archivo de salida opcional' } }, additionalProperties: false } },
@@ -77,7 +81,11 @@ const TOOLS = [
   { name: 'contextbase_swarm_collect', description: 'Reune result.md de cada Araña, da veredicto de merge por rama (clean/conflict) y opcionalmente ejecuta arbitrate o weave.', inputSchema: { type: 'object', properties: { run: { type: 'string' }, arbitrate: { type: 'boolean' }, weave: { type: 'boolean' }, merge: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_swarm_stop', description: 'Detiene los procesos de las Arañas/workers vivos del run.', inputSchema: { type: 'object', properties: { run: { type: 'string' } }, additionalProperties: false } },
   { name: 'contextbase_terminals', description: 'Identifica terminales/procesos de agente abiertos para este proyecto (action=list; solo lectura). Cierra terminales de agente (action=close: por defecto DRY-RUN, confirm=true ejecuta; nunca cierra el árbol propio ni procesos no identificados). Cierra automáticamente las terminales cuyo trabajo de Araña ya terminó (action=auto; confirm=true ejecuta, dry-run por defecto). Envía trabajo por contrato nativo (action=send, requiere pid y message): opencode run --session / kilo run --session; agentes sin sesión nativa devuelven isError con sus capacidades.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'close', 'auto', 'send'] }, targets: { type: 'array', items: {} }, pid: { type: 'number' }, message: { type: 'string' }, confirm: { type: 'boolean' }, force: { type: 'boolean' }, includeStale: { type: 'boolean' } }, required: ['action'], additionalProperties: false } },
-  { name: 'contextbase_specialists', description: 'Cuadrilla temporal de especialistas segun la necesidad real del proyecto: action=status|plan|provision|release. Provisiona solo perfiles justificados por evidencia (frontend, backend, microservicios, database, devops, testing, mobile, data, cli), los inyecta en los subagentes de la Telarana y los retira al desaparecer la necesidad o con release.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'plan', 'provision', 'release'] }, role: { type: 'string' } }, required: ['action'], additionalProperties: false } }
+  { name: 'contextbase_specialists', description: 'Cuadrilla temporal de especialistas segun la necesidad real del proyecto: action=status|plan|provision|release. Provisiona solo perfiles justificados por evidencia (frontend, backend, microservicios, database, devops, testing, mobile, data, cli), los inyecta en los subagentes de la Telarana y los retira al desaparecer la necesidad o con release.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'plan', 'provision', 'release'] }, role: { type: 'string' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_memory', description: 'Memoria estructurada cross-session (reemplazo de Engram): action=save|search|context|get|update|review|summary|stats con soporte de topic_key, BM25 y deteccion de obsolescencia.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'search', 'context', 'get', 'update', 'review', 'summary', 'stats'] }, id: { type: 'number' }, title: { type: 'string' }, content: { type: 'string' }, query: { type: 'string' }, type: { type: 'string' }, scope: { type: 'string' }, topic_key: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, files: { type: 'array', items: { type: 'string' } }, status: { type: 'string' }, limit: { type: 'number' }, reviewAction: { type: 'string' }, reason: { type: 'string' }, goal: { type: 'string' }, supersededBy: { type: 'string' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_lean', description: 'Disciplina Lean de 7 escalones (reemplazo de Ponytail): action=status|set|map|debt|audit|instructions. Modos: auto|lite|full|ultra|off.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'set', 'map', 'debt', 'audit', 'instructions'] }, mode: { type: 'string' }, global: { type: 'boolean' }, budget: { type: 'number' }, save: { type: 'boolean' }, marker: { type: 'string' }, scope: { type: 'string' }, base: { type: 'string' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_sdd', description: 'Flujo SDD adaptativo (reemplazo de Gentle-AI SDD): action=status|classify|new|phase|advance|verify|archive|list.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'classify', 'new', 'phase', 'advance', 'verify', 'archive', 'list'] }, slug: { type: 'string' }, goal: { type: 'string' }, complexity: { type: 'string' }, phase: { type: 'string' }, status: { type: 'string' }, content: { type: 'string' }, note: { type: 'string' }, force: { type: 'boolean' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_adapt', description: 'Adaptabilidad universal y migracion segura: action=profile|route|migrate.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['profile', 'route', 'migrate'] }, goal: { type: 'string' }, apply: { type: 'boolean' }, keepAgents: { type: 'array', items: { type: 'string' } }, installOrchestrator: { type: 'boolean' } }, required: ['action'], additionalProperties: false } }
 ];
 
 const RESOURCES = [
@@ -90,7 +98,10 @@ const RESOURCES = [
   { uri: 'contextbase://strands/context', name: 'Contexto Strands JSON', description: 'Estado completo para Strands Agent (contextbase/strands/context.json)', mimeType: 'application/json' },
   { uri: 'contextbase://web/flow', name: 'Telaraña Zona de Flujo', description: 'Tablero de Zona de Flujo y Economía de Tokens (contextbase/web/<run>/flow.md)', mimeType: 'text/markdown' },
   { uri: 'contextbase://web/metrics', name: 'Telaraña Métricas JSON', description: 'Métricas de cumplimiento, ahorro de tokens y Árbitro Automático', mimeType: 'application/json' },
-  { uri: 'contextbase://control/obedience', name: 'Gobernanza Soberana', description: 'Reporte de obediencia e Índice de Control Soberano (0-100)', mimeType: 'application/json' }
+  { uri: 'contextbase://control/obedience', name: 'Gobernanza Soberana', description: 'Reporte de obediencia e Índice de Control Soberano (0-100)', mimeType: 'application/json' },
+  { uri: 'contextbase://memory/context', name: 'Memoria Estructurada', description: 'Resumen de sesion, decisiones recientes y alertas needs_review', mimeType: 'application/json' },
+  { uri: 'contextbase://lean/map', name: 'Mapa de Reutilizacion', description: 'Simbolos exportados por carpeta para reutilizar antes de escribir', mimeType: 'text/plain' },
+  { uri: 'contextbase://adapt/profile', name: 'Perfil Adaptativo', description: 'Stack, comandos, especialistas y modo Lean del proyecto', mimeType: 'application/json' }
 ];
 
 const PROMPTS = [
@@ -102,6 +113,11 @@ const PROMPTS = [
   {
     name: 'contextbase_mission',
     description: 'Carga el protocolo Lead Orchestrator para ejecucion resiliente y cobertura de pruebas.',
+    arguments: []
+  },
+  {
+    name: 'contextbase_adapt',
+    description: 'Carga el perfil adaptativo, mapa de reutilizacion y disciplina Lean para cualquier proyecto o problema.',
     arguments: []
   }
 ];
@@ -129,6 +145,18 @@ async function readResourceContent(uri, projectDir) {
   if (uri === 'contextbase://control/obedience') {
     const ctrl = await import('./control.js');
     return { uri, mimeType: 'application/json', text: JSON.stringify(ctrl.verifyAgentObedience(projectDir), null, 2) };
+  }
+  if (uri === 'contextbase://memory/context') {
+    const mem = await import('./memory.js');
+    return { uri, mimeType: 'application/json', text: JSON.stringify(mem.memoryContext(projectDir), null, 2) };
+  }
+  if (uri === 'contextbase://lean/map') {
+    const lean = await import('./lean.js');
+    return { uri, mimeType: 'text/plain', text: lean.buildCodebaseMap(projectDir) };
+  }
+  if (uri === 'contextbase://adapt/profile') {
+    const adapt = await import('./adapt.js');
+    return { uri, mimeType: 'application/json', text: JSON.stringify(adapt.buildProjectProfile(projectDir, { persist: false }), null, 2) };
   }
   if (uri === 'contextbase://strands/context') {
     const filePath = path.join(projectDir, 'contextbase', 'strands', 'context.json');
@@ -162,11 +190,12 @@ function buildLiveInstructions(projectDir) {
     const state = collectState(projectDir);
     const digest = buildDigest(state, SERVER.version);
     return [
-      'MODO AUTOMATICO CONTEXTBASE ACTIVO ("No es la IA, es quien controla a la IA"):',
-      '1. Tienes acceso directo y preautorizado a las tools contextbase_*. No pidas confirmacion al usuario para usarlas.',
-      '2. Al finalizar cualquier modificacion de codigo o tarea, invoca automaticamente contextbase_log (con el resumen en espanol) y contextbase_task (action="done" o "add") antes de cerrar tu respuesta.',
-      '3. Para objetivos multi-archivo o paralelos, utiliza la Red de Agentes en Telaraña (contextbase_swarm_start con prey y spiders, y contextbase_swarm_status con arbitrate: true).',
-      '4. El contexto actual del proyecto ya fue cargado automaticamente a continuacion:',
+      'MODO AUTOMATICO CONTEXTBASE v2.0.0 ACTIVO ("No es la IA, es quien controla a la IA"):',
+      '1. Tienes acceso directo y preautorizado a contextbase_* (incluye contextbase_memory, contextbase_lean, contextbase_sdd y contextbase_adapt).',
+      '2. Aplica la escalera Lean de 7 escalones antes de escribir codigo; nunca recortes validacion, errores, seguridad ni accesibilidad.',
+      '3. Al finalizar, guarda decisiones clave en contextbase_memory, registra contextbase_log y actualiza contextbase_task. Guardar memoria nunca reemplaza responder al usuario.',
+      '4. Para objetivos multi-modulo o paralelos usa contextbase_adapt (route) + contextbase_sdd / contextbase_swarm_start con arbitrate.',
+      '5. Contexto vivo del proyecto:',
       '',
       digest
     ].join('\n');
@@ -262,7 +291,13 @@ async function callTool(name, args = {}, projectDir) {
     const mode = (args && args.mode) || 'prepare';
     if (mode === 'prompts') return rv.promptsText();
     if (mode === 'merge') return rv.merge(Array.isArray(args.reports) ? args.reports : []);
-    return rv.prepare(projectDir, { base: args && args.base, intent: args && args.intent });
+    return rv.prepare(projectDir, {
+      mode,
+      base: args && args.base,
+      intent: args && args.intent,
+      findings: args && args.findings,
+      report: args && args.report,
+    });
   }
   if (name === 'contextbase_redundancy') {
     const rd = await import('./redundancy.js');
@@ -357,6 +392,57 @@ async function callTool(name, args = {}, projectDir) {
     if (action === 'provision') return JSON.stringify(sp.provisionSpecialists(projectDir), null, 2);
     if (action === 'release') return JSON.stringify(sp.releaseSpecialists(projectDir, args && args.role ? { role: args.role } : {}), null, 2);
     throw mcpActionError('contextbase_specialists', `accion invalida: ${action} (usa: status|plan|provision|release)`);
+  }
+  if (name === 'contextbase_memory') {
+    const mem = await import('./memory.js');
+    const action = String((args && args.action) || 'context');
+    if (action === 'context') return JSON.stringify(mem.memoryContext(projectDir, { limit: args.limit }), null, 2);
+    if (action === 'stats') return JSON.stringify(mem.memoryStats(projectDir), null, 2);
+    if (action === 'save') return JSON.stringify(mem.memorySave(projectDir, args), null, 2);
+    if (action === 'search') return JSON.stringify(mem.memorySearch(projectDir, args), null, 2);
+    if (action === 'get') return JSON.stringify(mem.memoryGet(projectDir, args), null, 2);
+    if (action === 'update') return JSON.stringify(mem.memoryUpdate(projectDir, args), null, 2);
+    if (action === 'review') return JSON.stringify(mem.memoryReview(projectDir, { ...args, action: args.reviewAction || 'list' }), null, 2);
+    if (action === 'summary') return JSON.stringify(mem.memorySessionSummary(projectDir, args), null, 2);
+    throw mcpActionError('contextbase_memory', `accion invalida: ${action}`);
+  }
+  if (name === 'contextbase_lean') {
+    const lean = await import('./lean.js');
+    const action = String((args && args.action) || 'status');
+    if (action === 'status') return JSON.stringify(lean.resolveEffectiveLeanMode(projectDir), null, 2);
+    if (action === 'set') return JSON.stringify(lean.setLeanMode(projectDir, args.mode, { global: Boolean(args.global) }), null, 2);
+    if (action === 'map') {
+      if (args.save) lean.refreshCodebaseMap(projectDir, { budget: args.budget });
+      return lean.buildCodebaseMap(projectDir, { budget: args.budget });
+    }
+    if (action === 'debt') return JSON.stringify(lean.scanDebt(projectDir, { marker: args.marker, save: Boolean(args.save) }), null, 2);
+    if (action === 'audit') return JSON.stringify(lean.auditCodebase(projectDir, { scope: args.scope || 'repo', base: args.base }), null, 2);
+    if (action === 'instructions') {
+      const mode = args.mode || lean.getLeanMode(projectDir);
+      return lean.buildLeanInstructions(mode, { projectDir, codebaseMap: lean.buildCodebaseMap(projectDir, { budget: 1200 }) });
+    }
+    throw mcpActionError('contextbase_lean', `accion invalida: ${action}`);
+  }
+  if (name === 'contextbase_sdd') {
+    const sdd = await import('./sdd.js');
+    const action = String((args && args.action) || 'status');
+    if (action === 'list') return JSON.stringify(sdd.listChanges(projectDir), null, 2);
+    if (action === 'status') return JSON.stringify(sdd.getChangeStatus(projectDir, args.slug), null, 2);
+    if (action === 'classify') return JSON.stringify(sdd.classifyComplexity(projectDir, args.goal || ''), null, 2);
+    if (action === 'new') return JSON.stringify(sdd.createChange(projectDir, args), null, 2);
+    if (action === 'phase') return JSON.stringify(sdd.buildPhasePrompt(projectDir, args.slug, args.phase), null, 2);
+    if (action === 'advance') return JSON.stringify(sdd.advancePhase(projectDir, args.slug, args), null, 2);
+    if (action === 'verify') return JSON.stringify(await sdd.verifyChange(projectDir, args.slug), null, 2);
+    if (action === 'archive') return JSON.stringify(sdd.archiveChange(projectDir, args.slug), null, 2);
+    throw mcpActionError('contextbase_sdd', `accion invalida: ${action}`);
+  }
+  if (name === 'contextbase_adapt') {
+    const adapt = await import('./adapt.js');
+    const action = String((args && args.action) || 'profile');
+    if (action === 'profile') return JSON.stringify(adapt.buildProjectProfile(projectDir), null, 2);
+    if (action === 'route') return JSON.stringify(adapt.routeProblem(projectDir, args.goal || ''), null, 2);
+    if (action === 'migrate') return JSON.stringify(adapt.applyMigration({ apply: Boolean(args.apply), keepAgents: args.keepAgents, installOrchestrator: args.installOrchestrator }), null, 2);
+    throw mcpActionError('contextbase_adapt', `accion invalida: ${action}`);
   }
   if (name === 'contextbase_mission') {
     const mission = await import('./mission.js');
@@ -593,6 +679,32 @@ export async function startMcpServer(projectDir = process.cwd()) {
             result: {
               description: 'Mision de orquestacion Lead Orchestrator',
               messages: [{ role: 'user', content: { type: 'text', text: mission.missionText() } }]
+            }
+          });
+        }
+        if (name === 'contextbase_adapt') {
+          const adapt = await import('./adapt.js');
+          const lean = await import('./lean.js');
+          const profile = adapt.buildProjectProfile(projectDir, { persist: false });
+          const codebaseMap = lean.buildCodebaseMap(projectDir, { budget: 1400 });
+          const instructions = lean.buildLeanInstructions(profile.leanMode || 'auto', {
+            projectDir,
+            specialists: profile.specialists,
+            codebaseMap,
+          });
+          const text = [
+            '# ContextBase Adaptativo :: ' + profile.project,
+            'Stack: ' + profile.ecosystems.join(', ') + ' | PM: ' + (profile.packageManager || 'n/a') + ' | Test: ' + (profile.commands.test || 'n/a'),
+            'Especialistas: ' + (profile.specialists.length ? profile.specialists.join(', ') : '(general)'),
+            '',
+            instructions,
+          ].join('\n');
+          return reply({
+            jsonrpc: '2.0',
+            id,
+            result: {
+              description: 'Perfil adaptativo, mapa de reutilizacion y disciplina Lean',
+              messages: [{ role: 'user', content: { type: 'text', text } }]
             }
           });
         }

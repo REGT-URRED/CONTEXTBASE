@@ -60,3 +60,10 @@ ContextBase detecta la necesidad real del proyecto (dependencias, manifiestos y 
 - Se provisionan solos en `contextbase/specialists/` (`<rol>.md`, `plan.md`, `active.json`). Si el proyecto tiene OpenCode, Kilo Code o Claude Code, cada rol activo se proyecta como subagente nativo en `.opencode/agents/cb-<rol>.md`, `.kilo/agents/cb-<rol>.md` o `.claude/agents/cb-<rol>.md`; OpenCode y Kilo verificados contra sus binarios locales y Claude Code segun su contrato documentado. Cualquier otro host consume los briefs canonicos via digest (plugin/MCP/hooks), Skill y `subagents.json`. Nunca se escribe configuracion global: viven dentro del proyecto y desaparecen con el.
 - La Telarana (`web start` / `swarm start`) selecciona por hilo los perfiles relevantes para sus `assignedFiles` y los inyecta en `subagents.json` (`specialists`, `specialistProfiles`, `specialistDirectives`).
 - El latido (`autoEnsure`, `init`) provisiona y poda automaticamente cuando la necesidad aparece o desaparece. Al cerrar la construccion: `contextbase specialists release [--role <rol>]`; el latido no vuelve a contratar mientras la necesidad no cambie. Tambien disponibles: `contextbase specialists status|plan` y la tool MCP `contextbase_specialists`.
+
+## Plataforma completa v2.0.0 (Memoria, Lean, SDD y Adaptabilidad)
+
+- **Memoria estructurada (`contextbase_memory` / `contextbase memory`):** reemplazo nativo de Engram con `entries.jsonl`, `topic_key` upsert, busqueda BM25 y deteccion de obsolescencia (`needs_review`).
+- **Disciplina Lean (`contextbase_lean` / `contextbase lean` / `contextbase debt`):** reemplazo nativo de Ponytail con escalera de 7 escalones, modos `auto|lite|full|ultra|off`, mapa multi-lenguaje de simbolos, libro de deuda `shortcut:` y auditoria estatica.
+- **SDD adaptativo y revision (`contextbase_sdd` / `contextbase_review`):** flujos `trivial|standard|complex|parallel` y modos de revision `thermos|4r|judgment|refute|fix`.
+- **Adaptabilidad y migracion (`contextbase_adapt` / `contextbase adapt` / `contextbase migrate`):** perfil automatico del proyecto, enrutamiento de cualquier objetivo y migracion reversible desde Gentle-AI y Ponytail.

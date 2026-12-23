@@ -1,28 +1,20 @@
 {
   "files": {
     "AGENTS.md": {
-      "hash": "1e15b86c6662e396409e4d240e359258af7c03d086c20c5e0aa74d69a6102ef7",
-      "mtime": "2026-12-15T16:13:36.785Z"
+      "hash": "1e57cd1e807be5a710f582487d6f8239487a4b4268aef376d91363794f29fe0f",
+      "mtime": "2026-12-23T22:57:24.391Z"
     },
     "CLAUDE.md": {
-      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
-      "mtime": "2026-12-15T16:13:36.785Z"
+      "hash": "acbfefe1a0924b009403e21cc27537a063977e61d8a0127365bb83cc51b66ae8",
+      "mtime": "2026-12-23T22:57:24.401Z"
     },
     ".cursorrules": {
-      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
-      "mtime": "2026-12-15T16:13:36.784Z"
+      "hash": "acbfefe1a0924b009403e21cc27537a063977e61d8a0127365bb83cc51b66ae8",
+      "mtime": "2026-12-23T22:57:24.413Z"
     },
     ".windsurfrules": {
-      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
-      "mtime": "2026-12-15T16:13:36.785Z"
-    },
-    ".gemini/rules/contextbase.md": {
-      "hash": null,
-      "mtime": null
-    },
-    ".agents/rules/contextbase.md": {
-      "hash": "40e30f3c950163d03189a4ec053ce48d2c58760253b091ebf26845437400b625",
-      "mtime": "2026-11-14T02:50:44.162Z"
+      "hash": "acbfefe1a0924b009403e21cc27537a063977e61d8a0127365bb83cc51b66ae8",
+      "mtime": "2026-12-23T22:57:24.424Z"
     }
   },
   "created": "2026-10-27T18:55:21.163Z"

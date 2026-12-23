@@ -78,3 +78,14 @@ través de cinco capas coordinadas:
 - `contextbase hook-run <session-start|post-tool|session-stop|post-commit>`: endpoint invocado automáticamente por los plugins y hooks.
 - `contextbase status --check`: devuelve código 1 ante brechas `critical`/`high`, informe vencido, reglas desactualizadas o deriva del guardia.
 - `contextbase specialists status|plan|provision|release [--role <rol>] [--json]`: cuadrilla temporal de especialistas. `plan` solo detecta necesidades; `provision` aplica; `release` retira la cuadrilla (o un rol) y evita que el latido la re-contrate mientras la necesidad no cambie. El latido (`autoEnsure`, `init`, `web start`) provisiona y poda automaticamente, y los subagentes de la Telarana reciben los perfiles relevantes de su hilo.
+- `contextbase memory save|search|context|get|update|review|summary|stats`: memoria estructurada cross-session en `contextbase/memory/entries.jsonl` (y `~/.contextbase/memory/entries.jsonl` para alcance personal).
+- `contextbase lean [status|auto|lite|full|ultra|off|default <modo>|map|audit]` y `contextbase debt`: disciplina minimalista de 7 escalones, mapa multi-lenguaje (`contextbase/codebase-map.txt`), libro de deuda `shortcut:` y auditoría estática.
+- `contextbase sdd classify|new|status|phase|advance|verify|archive|list`: flujo SDD adaptativo en `contextbase/changes/`.
+- `contextbase adapt profile|route "<objetivo>"` y `contextbase migrate [--dry-run|--apply]`: perfil automático (`contextbase/profile.json`), enrutamiento y migración reversible desde Gentle-AI y Ponytail.
+
+## 5. Plataforma v2.0.0: MCP, skills y hooks de compactación
+
+- **Servidor MCP (`src/mcp.js`):** 31 tools (incluye `contextbase_memory`, `contextbase_lean`, `contextbase_sdd`, `contextbase_adapt` y `contextbase_specialists`), 13 resources y 3 prompts.
+- **Plugin OpenCode v2 (`contextbase-auto.js`):** contrato `{ id, server, setup }` sin `effect`, hook de `compaction`, guardia de rutas sensibles (`.env`, `*.key`, `*.pem`, `.ssh`, `credentials.json`, `secrets/`) y comandos `/cb`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`.
+- **Hooks multi-host:** Claude Code añade `UserPromptSubmit` y `PreCompact`; Pi Coding Agent añade `session_before_compact`.
+- **Skills globales:** `contextbase`, `contextbase-egm`, `contextbase-lean` y `contextbase-sdd`.

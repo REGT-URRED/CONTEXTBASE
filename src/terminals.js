@@ -48,7 +48,7 @@ function defaultDeps() {
   if (process.platform === 'win32') {
     return {
       listProcesses() {
-        const script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ConvertTo-Json -Compress -Depth 3';
+        const script = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,CreationDate | ConvertTo-Json -Compress -Depth 3';
         try {
           const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
             encoding: 'utf8', timeout: 12000, maxBuffer: 64 * 1024 * 1024, windowsHide: true,

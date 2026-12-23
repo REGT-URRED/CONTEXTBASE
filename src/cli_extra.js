@@ -148,6 +148,30 @@ export async function runExtra(command, args, cwd) {
     return runSpecialistsCommand(args, cwd);
   }
 
+  if (command === 'memory' || command === 'mem') {
+    return runMemoryCommand(args, cwd);
+  }
+
+  if (command === 'lean') {
+    return runLeanCommand(args, cwd);
+  }
+
+  if (command === 'debt') {
+    return runDebtCommand(args, cwd);
+  }
+
+  if (command === 'sdd') {
+    return runSddCommand(args, cwd);
+  }
+
+  if (command === 'adapt') {
+    return runAdaptCommand(args, cwd);
+  }
+
+  if (command === 'migrate') {
+    return runMigrateCommand(args, cwd);
+  }
+
   if (command === 'egm') {
     const sub = args[1] && !args[1].startsWith('--') ? args[1] : '';
     const isJson = args.includes('--json');
@@ -807,6 +831,241 @@ export function runSpecialistsCommand(args, cwd) {
   }
 
   failUsage('specialists', 'subcomando desconocido: ' + sub + ' (usa: status|plan|provision|release)', cwd);
+  return true;
+}
+
+async function runMemoryCommand(args, cwd) {
+  const mem = await import('./memory.js');
+  const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'context';
+  const flags = parseFlags(args.slice(1));
+  const json = Boolean(flags.json);
+  try {
+    if (sub === 'context') {
+      const out = mem.memoryContext(cwd, { limit: flags.limit });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'stats') {
+      console.log(JSON.stringify(mem.memoryStats(cwd), null, 2));
+      return true;
+    }
+    if (sub === 'save') {
+      const out = mem.memorySave(cwd, {
+        title: flags.title || args[2],
+        content: flags.content,
+        type: flags.type || 'decision',
+        scope: flags.scope || 'project',
+        topic_key: flags.topic || flags['topic-key'],
+        tags: typeof flags.tags === 'string' ? flags.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        files: typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : [],
+      });
+      console.log(json ? JSON.stringify(out, null, 2) : `✓ Recuerdo ${out.action || 'guardado'}: #${out.entry && out.entry.id} ${out.entry && out.entry.title}`);
+      return true;
+    }
+    if (sub === 'search') {
+      const q = flags.query || args.slice(2).filter((a) => !a.startsWith('--')).join(' ');
+      const out = mem.memorySearch(cwd, { query: q, type: flags.type, scope: flags.scope || 'all', limit: flags.limit });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'get') {
+      const out = mem.memoryGet(cwd, { id: flags.id || args[2], topic_key: flags.topic || flags['topic-key'], scope: flags.scope || 'all' });
+      if (!out) { process.exitCode = 1; console.log(json ? 'null' : 'Recuerdo no encontrado.'); return true; }
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'update') {
+      const out = mem.memoryUpdate(cwd, {
+        id: flags.id || args[2],
+        title: flags.title,
+        content: flags.content,
+        type: flags.type,
+        status: flags.status,
+        scope: flags.scope || 'project',
+      });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'review') {
+      const out = mem.memoryReview(cwd, {
+        action: flags.action || args[2] || 'list',
+        id: flags.id,
+        scope: flags.scope,
+        supersededBy: flags['superseded-by'],
+      });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'summary') {
+      const out = mem.memorySessionSummary(cwd, {
+        content: flags.content || args.slice(2).filter((a) => !a.startsWith('--')).join(' '),
+        goal: flags.goal,
+        reason: flags.reason || 'latest',
+      });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    failUsage('memory', 'subcomando desconocido: ' + sub + ' (usa: save|search|context|get|update|review|summary|stats)', cwd);
+    return true;
+  } catch (err) {
+    console.error(c.red + (err.message || String(err)) + c.reset);
+    process.exitCode = err.code === 'CB_USAGE' ? 2 : 1;
+    return true;
+  }
+}
+
+async function runLeanCommand(args, cwd) {
+  const lean = await import('./lean.js');
+  const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'status';
+  const flags = parseFlags(args.slice(1));
+  const json = Boolean(flags.json);
+  try {
+    if (sub === 'status') {
+      const mode = lean.getLeanMode(cwd);
+      const resolved = lean.resolveEffectiveLeanMode(cwd, { mode });
+      console.log(json ? JSON.stringify(resolved, null, 2) : `Modo Lean: ${mode} (efectivo: ${resolved.effective})`);
+      return true;
+    }
+    if (sub === 'default') {
+      const target = args[2] && !args[2].startsWith('--') ? args[2] : '';
+      const rec = lean.setLeanMode(cwd, target, { global: true });
+      console.log(json ? JSON.stringify(rec, null, 2) : `✓ Modo Lean global: ${rec.mode}`);
+      return true;
+    }
+    if (lean.LEAN_MODES.includes(sub)) {
+      const rec = lean.setLeanMode(cwd, sub, { global: Boolean(flags.global) });
+      console.log(json ? JSON.stringify(rec, null, 2) : `✓ Modo Lean activo (${rec.scope}): ${rec.mode}`);
+      return true;
+    }
+    if (sub === 'map') {
+      const map = lean.buildCodebaseMap(cwd, { budget: flags.budget ? Number(flags.budget) : undefined });
+      if (flags.save) lean.refreshCodebaseMap(cwd);
+      console.log(json ? JSON.stringify({ map }, null, 2) : (map || '(sin simbolos detectados)'));
+      return true;
+    }
+    if (sub === 'audit') {
+      const res = lean.auditCodebase(cwd, { scope: flags.scope || 'repo', base: flags.base });
+      console.log(json ? JSON.stringify(res, null, 2) : res.markdown);
+      if (res.verdict !== 'SHIP') process.exitCode = 1;
+      return true;
+    }
+    failUsage('lean', 'subcomando desconocido: ' + sub + ' (usa: status|auto|lite|full|ultra|off|default <modo>|map|audit)', cwd);
+    return true;
+  } catch (err) {
+    console.error(c.red + (err.message || String(err)) + c.reset);
+    process.exitCode = err.code === 'CB_USAGE' ? 2 : 1;
+    return true;
+  }
+}
+
+async function runDebtCommand(args, cwd) {
+  const lean = await import('./lean.js');
+  const flags = parseFlags(args.slice(1));
+  const res = lean.scanDebt(cwd, { marker: typeof flags.marker === 'string' ? flags.marker : undefined, save: Boolean(flags.save) });
+  console.log(flags.json ? JSON.stringify(res, null, 2) : lean.renderDebt(res));
+  return true;
+}
+
+async function runSddCommand(args, cwd) {
+  const sdd = await import('./sdd.js');
+  const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'status';
+  const flags = parseFlags(args.slice(1));
+  const json = Boolean(flags.json);
+  try {
+    if (sub === 'list') {
+      console.log(JSON.stringify(sdd.listChanges(cwd), null, 2));
+      return true;
+    }
+    if (sub === 'status') {
+      const out = sdd.getChangeStatus(cwd, flags.slug || args[2]);
+      console.log(json ? JSON.stringify(out, null, 2) : (out ? `${out.slug} (${out.complexity}) -> fase: ${out.currentPhase || 'completado'}` : '(sin cambios SDD activos)'));
+      return true;
+    }
+    if (sub === 'classify') {
+      const goal = flags.goal || args.slice(2).filter((a) => !a.startsWith('--')).join(' ');
+      console.log(JSON.stringify(sdd.classifyComplexity(cwd, goal), null, 2));
+      return true;
+    }
+    if (sub === 'new') {
+      const slug = flags.slug || args[2];
+      const goal = flags.goal || args.slice(3).filter((a) => !a.startsWith('--')).join(' ');
+      const out = sdd.createChange(cwd, { slug, goal, complexity: flags.complexity });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'phase') {
+      const slug = flags.slug || args[2];
+      const phase = flags.phase || args[3];
+      const out = sdd.buildPhasePrompt(cwd, slug, phase);
+      console.log(json ? JSON.stringify(out, null, 2) : out.prompt);
+      return true;
+    }
+    if (sub === 'advance') {
+      const slug = flags.slug || args[2];
+      const out = sdd.advancePhase(cwd, slug, {
+        phase: flags.phase,
+        status: flags.status || 'done',
+        content: flags.content,
+        note: flags.note,
+        force: Boolean(flags.force),
+      });
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    if (sub === 'verify') {
+      const slug = flags.slug || args[2];
+      const out = await sdd.verifyChange(cwd, slug);
+      console.log(JSON.stringify(out, null, 2));
+      if (out.verdict !== 'PASS') process.exitCode = 1;
+      return true;
+    }
+    if (sub === 'archive') {
+      const slug = flags.slug || args[2];
+      const out = sdd.archiveChange(cwd, slug);
+      console.log(JSON.stringify(out, null, 2));
+      return true;
+    }
+    failUsage('sdd', 'subcomando desconocido: ' + sub + ' (usa: status|classify|new|phase|advance|verify|archive|list)', cwd);
+    return true;
+  } catch (err) {
+    console.error(c.red + (err.message || String(err)) + c.reset);
+    process.exitCode = err.code === 'CB_USAGE' ? 2 : 1;
+    return true;
+  }
+}
+
+async function runAdaptCommand(args, cwd) {
+  const adapt = await import('./adapt.js');
+  const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'profile';
+  const flags = parseFlags(args.slice(1));
+  if (sub === 'profile') {
+    const profile = adapt.buildProjectProfile(cwd, { persist: !flags['no-persist'] });
+    console.log(JSON.stringify(profile, null, 2));
+    return true;
+  }
+  if (sub === 'route') {
+    const goal = flags.goal || args.slice(2).filter((a) => !a.startsWith('--')).join(' ');
+    const plan = adapt.routeProblem(cwd, goal);
+    console.log(JSON.stringify(plan, null, 2));
+    return true;
+  }
+  failUsage('adapt', 'subcomando desconocido: ' + sub + ' (usa: profile|route "<objetivo>")', cwd);
+  return true;
+}
+
+async function runMigrateCommand(args) {
+  const adapt = await import('./adapt.js');
+  const flags = parseFlags(args.slice(1));
+  const apply = Boolean(flags.apply) && !flags['dry-run'];
+  const keepAgents = typeof flags['keep-agents'] === 'string'
+    ? flags['keep-agents'].split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const res = adapt.applyMigration({
+    apply,
+    keepAgents,
+    installOrchestrator: !flags['no-orchestrator'],
+  });
+  console.log(JSON.stringify(res, null, 2));
   return true;
 }
 

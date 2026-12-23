@@ -5,6 +5,8 @@ import { autoEnsure, isHomeDirectory } from './auto.js';
 import { collectState, buildDigest } from './context.js';
 import { syncWorkspaceChanges } from './watcher.js';
 import { autoFinalizeSpiderWorktree, autoPulseWeb, PHILOSOPHY } from './web.js';
+import { memorySessionSummary } from './memory.js';
+import { buildLeanInstructions, getLeanMode, normalizeLeanMode, setLeanMode } from './lean.js';
 
 function shellQuote(text) {
   return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -189,7 +191,7 @@ export async function runLifecycleHook(event = 'session-start', projectDir = pro
   const cleanArgs = rawArgs.filter((a) => a !== '--antigravity');
   const evt = String(event || 'session-start').toLowerCase();
 
-  const payload = (evt === 'session-start' || evt === 'post-tool' || evt === 'session-stop' || evt === 'stop')
+  const payload = (evt === 'session-start' || evt === 'post-tool' || evt === 'session-stop' || evt === 'stop' || evt === 'user-prompt' || evt === 'compaction')
     ? await readStdinPayload()
     : null;
 
@@ -221,6 +223,57 @@ export async function runLifecycleHook(event = 'session-start', projectDir = pro
         console.error('[ContextBase] terminales cerradas automaticamente: ' + closed.closed.map(x => x.pid + ' (' + x.agent + ')').join(', '));
       }
     } catch {}
+  }
+
+  if (evt === 'lean-mode') {
+    const first = String(cleanArgs[0] || '').toLowerCase();
+    const second = String(cleanArgs[1] || '').toLowerCase();
+    if (!first) return getLeanMode(root);
+    if (first === 'default' && normalizeLeanMode(second)) {
+      const saved = setLeanMode(root, second, { global: true });
+      return `lean default ${saved.mode}`;
+    }
+    const target = normalizeLeanMode(first);
+    if (!target) return getLeanMode(root);
+    const saved = setLeanMode(root, target);
+    return `lean ${saved.mode}`;
+  }
+
+  if (evt === 'user-prompt') {
+    const promptText = String((payload && (payload.prompt || payload.message)) || cleanArgs.join(' ') || '').trim();
+    const low = promptText.toLowerCase();
+    if (/^\/cb-lean(?:\s|$)/.test(low)) {
+      const parts = low.split(/\s+/);
+      if (parts[1] === 'default' && normalizeLeanMode(parts[2])) {
+        const saved = setLeanMode(root, parts[2], { global: true });
+        return `CONTEXTBASE LEAN DEFAULT -> ${saved.mode}`;
+      }
+      const mode = normalizeLeanMode(parts[1]) || 'auto';
+      const saved = setLeanMode(root, mode);
+      return `CONTEXTBASE LEAN -> ${saved.mode}`;
+    }
+    if (/\b(stop lean|modo normal|desactivar lean)\b/i.test(low)) {
+      setLeanMode(root, 'off');
+      return 'CONTEXTBASE LEAN -> off';
+    }
+    return '';
+  }
+
+  if (evt === 'compaction') {
+    try {
+      const state = collectState(root);
+      const pending = state.tasks.pending.slice(0, 5);
+      memorySessionSummary(root, {
+        reason: 'compaction',
+        goal: pending[0] || `Continuidad automatica de ${state.project}`,
+        nextSteps: pending,
+      });
+    } catch {}
+    const state = collectState(root);
+    const digest = buildDigest(state, readOwnVersion());
+    const leanText = buildLeanInstructions(getLeanMode(root), { projectDir: root });
+    const full = leanText ? `${digest}\n\n${leanText}` : digest;
+    return wantAntigravity ? JSON.stringify({ injectSteps: [full] }) : full;
   }
 
   if (evt === 'session-start' || evt === 'digest') {

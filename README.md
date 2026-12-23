@@ -24,7 +24,7 @@ ContextBase opera de extremo a extremo sin requerir invocación manual durante e
 
 ## Arquitectura de la Telaraña y Control Automático (`src/web.js` + `src/swarm.js`)
 
-| Elemento | Cómo funciona en ContextBase v1.5.0 |
+| Elemento | Cómo funciona en ContextBase v2.0.0 |
 | :--- | :--- |
 | **1. La Presa (`--prey` / `--task`)** | Escribes tu objetivo en lenguaje humano desde la Zona de Flujo (`contextbase web start --prey "..." --spiders 3`) y `decomposePrey` lo divide automáticamente en segmentos y reparte los archivos del proyecto en hilos disjuntos (`assignedFiles`) para evitar que dos agentes toquen el mismo archivo. |
 | **2. Las Arañas e Hilos Aislados (`worktrees`)** | Cada terminal abre una Araña (`OpenCode` o `Kilo Code`) en su propio `.worktrees/swarm-<run>-w<i>` y rama `swarm/<run>/w<i>`, con una copia de `contextbase/` pre-hidratada (`hydrateWorktreeMemory`) y plugins activos para que ya tenga la memoria del proyecto sin re-escanear desde cero. |
@@ -42,6 +42,22 @@ ContextBase opera de extremo a extremo sin requerir invocación manual durante e
 - **Reunir resultados y cerrar sesiones:** `contextbase web collect` y `contextbase web stop`.
 - **Identificar y gestionar terminales de agente abiertas para este proyecto:** `contextbase terminals` (list), `contextbase terminals close <pid...|all> [--yes] [--force]` (dry-run por defecto; nunca cierra el árbol propio) y `contextbase terminals send <pid> --message "..."` (opencode y kilo, contrato nativo `run --session`).
 - **Autogestión:** ContextBase cierra solo las terminales de sus propias Arañas cuando el trabajo terminó (`contextbase terminals auto`, y automático en cada hook y en `web collect`) y gestiona el SDK de Strands por sí solo (`contextbase strands sdk --status|--install`; instalación automática en segundo plano al preparar el contexto).
+
+## Plataforma unificada v2.0.0 (reemplazo nativo de Gentle-AI y Ponytail)
+
+ContextBase integra en Node.js ESM sin dependencias externas todo el ciclo de memoria, disciplina minimalista, especificación adaptativa, revisión adversarial y migración segura:
+
+| Capacidad | Módulo | Comandos CLI | Tool MCP |
+| :--- | :--- | :--- | :--- |
+| Memoria estructurada cross-session (BM25, `topic_key`, obsolescencia `needs_review`) | `src/memory.js` | `contextbase memory save\|search\|context\|get\|update\|review\|summary\|stats` | `contextbase_memory` |
+| Disciplina Lean de 7 escalones, modos `auto\|lite\|full\|ultra\|off`, mapa multi-lenguaje, deuda `shortcut:` y auditoría estática | `src/lean.js` | `contextbase lean [status\|auto\|lite\|full\|ultra\|off\|map\|audit]` y `contextbase debt` | `contextbase_lean` |
+| SDD adaptativo por complejidad (`trivial\|standard\|complex\|parallel`) | `src/sdd.js` | `contextbase sdd classify\|new\|status\|phase\|advance\|verify\|archive\|list` | `contextbase_sdd` |
+| Perfil automático, enrutamiento de tareas y migración reversible | `src/adapt.js` | `contextbase adapt profile\|route` y `contextbase migrate [--dry-run\|--apply]` | `contextbase_adapt` |
+| Revisión thermos, 4R, Judgment-Day, Refuter y corrección quirúrgica | `src/review.js` | `contextbase review --mode=thermos\|4r\|judgment\|refute\|fix` | `contextbase_review` |
+
+El servidor MCP expone **31 tools**, **13 resources** y **3 prompts**, y el plugin de OpenCode v2 (`contextbase-auto.js`) mantiene el contrato `{ id, server, setup }` sin `effect`, añade hook de `compaction`, guardia de rutas sensibles (`.env`, `*.key`, `*.pem`, `.ssh`, `credentials.json`, `secrets/`) y los comandos `/cb`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`.
+
+Skills instaladas en todos los hogares globales: `contextbase`, `contextbase-egm`, `contextbase-lean` y `contextbase-sdd`.
 
 ## Cuadrilla Temporal de Especialistas (`src/specialists.js`)
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { cbError, emitCbError, writeAtomic } from './fsutil.js';
+import { cbError, emitCbError, withLock, writeAtomic } from './fsutil.js';
 import { resolveInside } from './sandbox.js';
 
 function isHomeDir(dir) {
@@ -50,6 +50,36 @@ function safeGuardedEntry(cwd, entry) {
     return null;
   }
   return rel;
+}
+
+const OPTIONAL_GUARDED_DIRS = new Map([
+  ['.gemini/rules/contextbase.md', '.gemini'],
+  ['.agents/rules/contextbase.md', '.agents']
+]);
+
+function isActiveGuardedEntry(root, rel, customSet) {
+  const optDir = OPTIONAL_GUARDED_DIRS.get(rel);
+  if (!optDir) return true;
+  if (customSet && customSet.has(rel)) return true;
+  if (fs.existsSync(path.join(root, rel))) return true;
+  return fs.existsSync(path.join(root, optDir));
+}
+
+function loadCustomGuardedSet(root) {
+  const set = new Set();
+  const file = path.join(root, 'contextbase', 'guarded.json');
+  try {
+    if (fs.existsSync(file)) {
+      const arr = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(arr)) {
+        for (const x of arr) {
+          const rel = safeGuardedEntry(root, x);
+          if (rel) set.add(rel);
+        }
+      }
+    }
+  } catch {}
+  return set;
 }
 
 export function loadGuarded(cwd) {
@@ -141,49 +171,62 @@ export function refreshBaseline(cwd, files) {
           }
         })
     : loadGuarded(root);
-  const b = readBaselineFile(root) || { files: {}, created: new Date().toISOString() };
-  if (!b.files) b.files = {};
-  let changed = false;
-  for (const rel of list) {
-    const full = path.join(root, rel);
-    const hash = hashFile(full);
-    if (hash === null) continue;
-    const mtime = fileMtimeIso(full);
-    const prev = b.files[rel];
-    if (!prev || prev.hash !== hash || prev.mtime !== mtime) {
-      b.files[rel] = { hash, mtime };
-      changed = true;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return withLock(file, () => {
+    const b = readBaselineFile(root) || { files: {}, created: new Date().toISOString() };
+    if (!b.files) b.files = {};
+    const customSet = loadCustomGuardedSet(root);
+    let changed = false;
+    for (const rel of list) {
+      const full = path.join(root, rel);
+      const hash = hashFile(full);
+      if (hash === null) {
+        if (!isActiveGuardedEntry(root, rel, customSet) && rel in b.files) {
+          delete b.files[rel];
+          changed = true;
+        }
+        continue;
+      }
+      const mtime = fileMtimeIso(full);
+      const prev = b.files[rel];
+      if (!prev || prev.hash !== hash || prev.mtime !== mtime) {
+        b.files[rel] = { hash, mtime };
+        changed = true;
+      }
     }
-  }
-  if (changed) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeAtomic(file, JSON.stringify(b, null, 2));
-  }
-  return changed;
+    if (changed) {
+      writeAtomic(file, JSON.stringify(b, null, 2));
+    }
+    return changed;
+  });
 }
 
 export function baseline(cwd) {
   const root = path.resolve(cwd);
   if (isHomeDir(root)) return { files: {}, created: null, skipped: 'home-directory' };
   const file = path.join(root, 'contextbase', 'baseline.json');
-  let b = readBaselineFile(root);
-  if (!b) {
-    b = { files: {}, created: new Date().toISOString() };
-  }
-  const guarded = loadGuarded(root);
-  let changed = !readBaselineFile(root);
-  for (const rel of guarded) {
-    if (!(rel in b.files)) {
-      const full = path.join(root, rel);
-      b.files[rel] = { hash: hashFile(full), mtime: fileMtimeIso(full) };
-      changed = true;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return withLock(file, () => {
+    let b = readBaselineFile(root);
+    if (!b) {
+      b = { files: {}, created: new Date().toISOString() };
     }
-  }
-  if (changed || !fs.existsSync(file)) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeAtomic(file, JSON.stringify(b, null, 2));
-  }
-  return b;
+    const guarded = loadGuarded(root);
+    const customSet = loadCustomGuardedSet(root);
+    let changed = !readBaselineFile(root);
+    for (const rel of guarded) {
+      if (!isActiveGuardedEntry(root, rel, customSet)) continue;
+      if (!(rel in b.files)) {
+        const full = path.join(root, rel);
+        b.files[rel] = { hash: hashFile(full), mtime: fileMtimeIso(full) };
+        changed = true;
+      }
+    }
+    if (changed || !fs.existsSync(file)) {
+      writeAtomic(file, JSON.stringify(b, null, 2));
+    }
+    return b;
+  });
 }
 
 const SUSPICIOUS_PATTERNS = [
@@ -212,9 +255,11 @@ export function check(cwd) {
   if (isHomeDir(root)) return { status: 'ok', drifts: [], baseline: {}, skipped: 'home-directory' };
   const b = baseline(root);
   const guarded = loadGuarded(root);
+  const customSet = loadCustomGuardedSet(root);
   const drifts = [];
   let baselineDirty = false;
   for (const rel of guarded) {
+    if (!isActiveGuardedEntry(root, rel, customSet)) continue;
     const full = path.join(root, rel);
     const exists = fs.existsSync(full);
     const nowHash = exists ? hashFile(full) : null;
@@ -260,7 +305,12 @@ export function check(cwd) {
     try {
       const bfile = path.join(root, 'contextbase', 'baseline.json');
       fs.mkdirSync(path.dirname(bfile), { recursive: true });
-      writeAtomic(bfile, JSON.stringify(b, null, 2));
+      withLock(bfile, () => {
+        const latest = readBaselineFile(root) || { files: {}, created: b.created || new Date().toISOString() };
+        if (!latest.files) latest.files = {};
+        for (const [k, v] of Object.entries(b.files || {})) latest.files[k] = v;
+        writeAtomic(bfile, JSON.stringify(latest, null, 2));
+      });
     } catch (err) {
       // No se puede persistir la migracion: se reporta pero el chequeo sigue siendo valido.
       emitCbError(err);
@@ -295,11 +345,14 @@ export async function repair(cwd, file, source) {
     const full = path.join(cwd, rel);
     writeAtomic(full, text);
 
-    const b = baseline(cwd);
-    if (!b.files) b.files = {};
-    b.files[rel] = { hash: hashFile(full), mtime: fileMtimeIso(full) };
     const bfile = path.join(cwd, 'contextbase', 'baseline.json');
-    writeAtomic(bfile, JSON.stringify(b, null, 2));
+    fs.mkdirSync(path.dirname(bfile), { recursive: true });
+    withLock(bfile, () => {
+      const b = readBaselineFile(cwd) || { files: {}, created: new Date().toISOString() };
+      if (!b.files) b.files = {};
+      b.files[rel] = { hash: hashFile(full), mtime: fileMtimeIso(full) };
+      writeAtomic(bfile, JSON.stringify(b, null, 2));
+    });
 
     return { ok: true };
   } catch (e) {

@@ -14,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(path.resolve(__dirname, '..'), 'bin', 'contextbase.js');
 
 /**
- * Contrato de las 27 tools del servidor MCP. Lista independiente a proposito: si el
+ * Contrato de las 31 tools del servidor MCP. Lista independiente a proposito: si el
  * server renombra o pierde una tool, este test debe notarlo sin leer src/mcp.js.
  */
 const EXPECTED_TOOLS = [
@@ -45,6 +45,10 @@ const EXPECTED_TOOLS = [
   'contextbase_swarm_stop',
   'contextbase_terminals',
   'contextbase_specialists',
+  'contextbase_memory',
+  'contextbase_lean',
+  'contextbase_sdd',
+  'contextbase_adapt',
 ];
 
 function tmp(prefix) {

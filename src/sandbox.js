@@ -62,12 +62,18 @@ function newId() {
   return `${stamp()}-${randomBytes(3).toString('hex')}`;
 }
 
+const WINDOWS_RESERVED_ID = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
+
 /**
  * Identificador seguro: letras, numeros, punto, guion y guion bajo.
- * Nunca "." ni ".." ni separadores de ruta, de modo que no puede escapar de su directorio.
+ * Nunca "." ni "..", separadores de ruta, nombres reservados de Windows ni trailing "." / espacio.
  */
 export function isValidId(id) {
-  return typeof id === 'string' && id !== '' && id !== '.' && id !== '..' && /^[A-Za-z0-9._-]+$/.test(id);
+  if (typeof id !== 'string' || id === '' || id === '.' || id === '..') return false;
+  if (!/^[A-Za-z0-9._-]+$/.test(id)) return false;
+  if (id.endsWith('.') || id.endsWith(' ')) return false;
+  if (WINDOWS_RESERVED_ID.test(id)) return false;
+  return true;
 }
 
 /**

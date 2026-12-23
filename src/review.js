@@ -68,7 +68,56 @@ function untrackedFiles(dir) {
   return out;
 }
 
+export function buildRefuterPrompt(findings = []) {
+  const list = Array.isArray(findings) ? findings : [String(findings || '')];
+  return [
+    '## Refuter Adversarial (solo lectura)',
+    'Evalua cada hallazgo severo contra el codigo real. No agregues hallazgos nuevos y no edites archivos.',
+    'Devuelve exactamente un veredicto por hallazgo: `corroborated`, `refuted` o `inconclusive`, citando archivo:linea y caso concreto.',
+    '',
+    '### Hallazgos a refutar',
+    ...(list.length ? list.map((f, i) => `${i + 1}. ${f}`) : ['(sin hallazgos)']),
+  ].join('\n');
+}
+
+export function buildFixBrief(mergedReport = '') {
+  return [
+    '## Correccion Quirurgica (Fix Agent)',
+    'Corrige UNICAMENTE los hallazgos corroborados. No refactorices fuera del alcance ni agregues abstracciones especulativas.',
+    'Aplica la escalera Lean: reutiliza helpers existentes, deja prueba para logica no trivial y valida con `contextbase slop`.',
+    '',
+    '### Reporte de hallazgos',
+    String(mergedReport || '(sin reporte)').trim(),
+  ].join('\n');
+}
+
+function build4rPrompts() {
+  return {
+    risk: '### R1 - Riesgo y Seguridad\nBusca vulnerabilidades, exposicion de secretos, limites de privilegios, perdida de datos e inyeccion. Cada hallazgo debe indicar caso concreto de fallo y archivo:linea.',
+    readability: '### R2 - Legibilidad y Lean\nBusca sobre-ingenieria, abstracciones innecesarias, duplicacion, funciones extensas y codigo muerto. Prioriza soluciones mas cortas que mantengan seguridad.',
+    reliability: '### R3 - Confiabilidad y Pruebas\nBusca errores de borde, carreras, contratos rotos, regresiones y logica no trivial sin prueba que falle al romperse.',
+    resilience: '### R4 - Resiliencia y Operacion\nBusca fallos sin manejo, falta de timeout/retry/rollback, fugas de recursos y degradacion silenciosa.',
+  };
+}
+
+function buildJudgmentPrompts() {
+  return {
+    judgeA: '### Juez A (ciego, solo lectura)\nRevisa el diff sin suposiciones del autor. Prioridad: Bug -> Risk -> Scale -> Missing test -> Speed -> Lean. Exige caso concreto para cada hallazgo.',
+    judgeB: '### Juez B (ciego, solo lectura)\nRevision independiente sobre el mismo diff. Marca hallazgos falsos o exagerados y reporta solo defectos reales con impacto demostrable.',
+  };
+}
+
 export function prepare(dir = process.cwd(), options = {}) {
+  const mode = String((options && options.mode) || 'thermos').toLowerCase();
+  if (mode === 'refute') {
+    const text = buildRefuterPrompt(options.findings || []);
+    return options.json ? JSON.stringify({ mode: 'refute', prompt: text }, null, 2) : text;
+  }
+  if (mode === 'fix') {
+    const text = buildFixBrief(options.report || '');
+    return options.json ? JSON.stringify({ mode: 'fix', prompt: text }, null, 2) : text;
+  }
+
   if (!isRepo(dir)) throw new Error('El directorio no es un repositorio git: ' + dir);
   const base = resolveBase(dir, options.base);
   const notes = [];
@@ -107,19 +156,26 @@ export function prepare(dir = process.cwd(), options = {}) {
   }
 
   const p = prompts();
+  const extraPrompts = mode === '4r' ? build4rPrompts() : mode === 'judgment' ? buildJudgmentPrompts() : null;
   const head = [
-    '# Paquete de revision (thermos)',
+    mode === '4r' ? '# Paquete de revision 4R (R1/R2/R3/R4)' : mode === 'judgment' ? '# Paquete de revision Judgment-Day (2 jueces ciegos)' : '# Paquete de revision (thermos)',
     '',
     'Base: ' + base + '  |  Archivos cambiados: ' + files.length,
     notes.length ? 'Avisos: ' + notes.join(' | ') : 'Avisos: ninguno',
     '',
-    'Lanza DOS revisores en paralelo con este mismo bloque de contexto y el prompt que corresponde a cada uno.',
+    mode === '4r'
+      ? 'Lanza CUATRO revisores en paralelo (R1 Risk, R2 Readability/Lean, R3 Reliability, R4 Resilience) con identico contexto.'
+      : 'Lanza DOS revisores en paralelo con este mismo bloque de contexto y el prompt que corresponde a cada uno.',
     'Deben recibir identico contexto: diff, contenidos e intencion.',
   ].join('\n');
 
   if (options && options.json) {
-    return JSON.stringify({ base, changedFiles: files, notes, stat, diff, contents, intent: (options.intent && String(options.intent).trim()) ? String(options.intent).trim() : null, prompts: p }, null, 2);
+    return JSON.stringify({ mode, base, changedFiles: files, notes, stat, diff, contents, intent: (options.intent && String(options.intent).trim()) ? String(options.intent).trim() : null, prompts: extraPrompts || p }, null, 2);
   }
+
+  const promptSections = extraPrompts
+    ? Object.values(extraPrompts).flatMap((sec) => ['', sec])
+    : ['', '### Reviewer A - Seguridad y correctitud', '', p.security, '', '### Reviewer B - Calidad y mantenibilidad', '', p.quality];
 
   return [
     head,
@@ -137,14 +193,7 @@ export function prepare(dir = process.cwd(), options = {}) {
     '### User scope / intent',
     '',
     (options.intent && String(options.intent).trim()) ? String(options.intent).trim() : '(no especificada)',
-    '',
-    '### Reviewer A - Seguridad y correctitud',
-    '',
-    p.security,
-    '',
-    '### Reviewer B - Calidad y mantenibilidad',
-    '',
-    p.quality,
+    ...promptSections,
   ].join('\n');
 }
 

@@ -65,7 +65,8 @@ function skipHomeDir(targetDir, silent = false) {
 // Eventos de ciclo de vida validos para hook-run (los que produce hooks.js).
 const LIFECYCLE_EVENTS = new Set([
   'session-start', 'digest', 'web-pulse', 'task-add', 'task-done',
-  'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout'
+  'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout',
+  'compaction', 'user-prompt', 'lean-mode'
 ]);
 
 /**
@@ -110,6 +111,12 @@ function showHelp() {
   console.log(`  ${c.cyan}watch${c.reset} [start|stop|status] Observador en segundo plano que sincroniza y arbitra en tiempo real.`);
   console.log(`  ${c.cyan}web${c.reset} | ${c.cyan}telarana${c.reset} | ${c.cyan}swarm${c.reset}  Red de Agentes en Telaraña (start|arbitrate|flow|metrics|weave|status|send|collect|stop).`);
   console.log(`  ${c.cyan}specialists${c.reset} [status|plan|provision|release]  Cuadrilla temporal de especialistas segun la necesidad real del proyecto.`);
+  console.log(`  ${c.cyan}memory${c.reset} | ${c.cyan}mem${c.reset}          Memoria estructurada cross-session (save|search|context|get|update|review|summary|stats).`);
+  console.log(`  ${c.cyan}lean${c.reset} [auto|lite|full|ultra|off|map|audit]  Disciplina minimalista de 7 escalones y mapa de reutilizacion.`);
+  console.log(`  ${c.cyan}debt${c.reset} [--marker=X] [--save]  Libro de deuda tecnica (marcadores shortcut:/ponytail:).`);
+  console.log(`  ${c.cyan}sdd${c.reset} [classify|new|status|phase|advance|verify|archive|list]  Flujo SDD adaptativo.`);
+  console.log(`  ${c.cyan}adapt${c.reset} [profile|route "<objetivo>"]  Perfil adaptativo y enrutamiento automatico.`);
+  console.log(`  ${c.cyan}migrate${c.reset} [--dry-run|--apply]  Migracion segura de Gentle-AI y Ponytail hacia ContextBase.`);
   console.log(`  ${c.cyan}status${c.reset} | ${c.cyan}check${c.reset}        Muestra el estado visual de la memoria, tareas y Telaraña.`);
   console.log(`  ${c.cyan}pack${c.reset} [archivo]        Empaqueta el código fuente estilo Repomix en un solo archivo.`);
   console.log(`  ${c.cyan}audit${c.reset}               Regenera el inventario de componentes y verifica brechas de seguridad (componentes.md).`);
@@ -751,9 +758,12 @@ export async function cli(args = process.argv.slice(2)) {
   if (command === 'review') {
     const rest = args.slice(1);
     let intent = '';
+    let mode = 'thermos';
     const clean = [];
     for (let i = 0; i < rest.length; i++) {
       if (rest[i] === '--intent') { intent = rest[++i] || ''; continue; }
+      if (rest[i].startsWith('--mode=')) { mode = rest[i].slice(7); continue; }
+      if (rest[i] === '--mode') { mode = rest[++i] || 'thermos'; continue; }
       if (rest[i] === '--json') { clean.push('--json'); continue; }
       clean.push(rest[i]);
     }
@@ -770,7 +780,7 @@ export async function cli(args = process.argv.slice(2)) {
     }
     const jsonMode = clean.includes('--json');
     const baseArg = clean.filter(x => x !== '--json')[0];
-    console.log(review.prepare(process.cwd(), { base: baseArg, intent, json: jsonMode }));
+    console.log(review.prepare(process.cwd(), { base: baseArg, intent, mode, json: jsonMode }));
     return;
   }
 

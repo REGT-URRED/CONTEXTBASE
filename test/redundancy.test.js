@@ -95,7 +95,7 @@ test('redundancy detecta duplicados, skills principales y referencias rotas', ()
 test('redundancy tolera un entorno vacio y reporta los principales en 0', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-red-empty-'));
   const r = scanWith(home);
-  assert.equal(r.principals.length, 5);
+  assert.equal(r.principals.length, 7);
   assert.ok(r.principals.every(p => p.count === 0), JSON.stringify(r.principals));
   assert.deepEqual(r.duplicated, []);
   assert.deepEqual(r.dangling, []);

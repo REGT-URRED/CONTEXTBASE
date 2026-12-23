@@ -12,6 +12,9 @@ import { autoConfigureProject, ensureGitExclude, hasStaleAgentConfig, isHomeProj
 import { installGitHook } from './hooks.js';
 import { autoPulseWeb } from './web.js';
 import { provisionSpecialists } from './specialists.js';
+import { withLock } from './fsutil.js';
+import { refreshCodebaseMap } from './lean.js';
+import { buildProjectProfile } from './adapt.js';
 // Import por namespace: si el motor EGM todavia no expone egmPulse, el latido
 // sigue cargando (un named import roto seria un error de modulo en ESM).
 import * as egmEngine from './egm.js';
@@ -21,6 +24,7 @@ const STRANDS_CONTEXT = path.join('contextbase', 'strands', 'context.json');
 const COMPONENTS_FILE = path.join('contextbase', 'componentes.md');
 const STALE_SOURCES = ['tasklist.md', 'changelog.md', 'componentes.md', 'fundamentos.md'];
 const COMPONENTS_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const PROFILE_MAP_MAX_AGE_MS = 5 * 60 * 1000;
 const EGM_BUDGET_MS = 5000;
 
 function resolveProject(projectDir) {
@@ -156,6 +160,31 @@ export function refreshSpecialists(projectDir, options = {}) {
   }
 }
 
+export function refreshProfileAndMap(projectDir, options = {}) {
+  const root = resolveProject(projectDir);
+  if (isHomeDirectory(root)) return false;
+  if (isTestEnv() && options.profileAndMap !== true) return false;
+  try {
+    const profileFile = path.join(root, 'contextbase', 'profile.json');
+    const mapFile = path.join(root, 'contextbase', 'codebase-map.txt');
+    const pAge = mtimeMs(profileFile);
+    const mAge = mtimeMs(mapFile);
+    const now = Date.now();
+    let updated = false;
+    if (options.force || pAge === null || (now - pAge) > PROFILE_MAP_MAX_AGE_MS) {
+      buildProjectProfile(root, { persist: true });
+      updated = true;
+    }
+    if (options.force || mAge === null || (now - mAge) > PROFILE_MAP_MAX_AGE_MS) {
+      const mapRes = refreshCodebaseMap(root);
+      if (mapRes && mapRes.updated) updated = true;
+    }
+    return updated;
+  } catch {
+    return false;
+  }
+}
+
 export function silentInit(projectDir, options = {}) {
   const root = resolveProject(projectDir);
   if (isHomeDirectory(root)) return { created: false, skipped: 'home-directory', files: [] };
@@ -190,6 +219,10 @@ export function silentInit(projectDir, options = {}) {
   try {
     const strands = prepareStrandsContext(root);
     for (const file of strands.files) files.push(relative(root, file));
+  } catch {}
+
+  try {
+    if (!isTestEnv() || options.profileAndMap === true) refreshProfileAndMap(root, { force: true, profileAndMap: true });
   } catch {}
 
   try {
@@ -270,7 +303,7 @@ export function autoEnsure(projectDir, options = {}) {
     egmPulsed: false,
     specialistsRefreshed: false
   };
-  try {
+  const runGuarded = () => {
     const contextDir = path.join(root, 'contextbase');
     const missing = !fs.existsSync(contextDir) || BASE_FILES.some(name => !fs.existsSync(path.join(contextDir, name)));
     if (missing) {
@@ -285,6 +318,7 @@ export function autoEnsure(projectDir, options = {}) {
     summary.componentsRefreshed = refreshComponents(root);
     summary.strandsRefreshed = refreshStrands(root);
     summary.specialistsRefreshed = refreshSpecialists(root, options);
+    summary.profileRefreshed = refreshProfileAndMap(root, options);
 
     if (!isTestEnv() || options.autoConfig) {
       const needConfig = hasStaleAgentConfig(root) || Boolean(options.autoConfig);
@@ -297,6 +331,23 @@ export function autoEnsure(projectDir, options = {}) {
         summary.gitHookInstalled = Boolean(hk && hk.ok);
       }
     }
+    return null;
+  };
+  try {
+    const contextDir = path.join(root, 'contextbase');
+    let early = null;
+    if (fs.existsSync(contextDir)) {
+      const lockTarget = path.join(contextDir, '.auto');
+      try {
+        early = withLock(lockTarget, runGuarded, 800);
+      } catch (lockErr) {
+        if (lockErr && lockErr.code === 'CB_LOCK_BUSY') return summary;
+        throw lockErr;
+      }
+    } else {
+      early = runGuarded();
+    }
+    if (early) return early;
 
     try {
       const pulsed = autoPulseWeb(root, options.deps);

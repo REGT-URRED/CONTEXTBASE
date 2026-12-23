@@ -12,8 +12,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 /**
- * Contrato exacto de tools del servidor MCP (27). El conteo solo no alcanza: un server
- * que expone 27 tools con una renombrada deja al agente sin la tool real.
+ * Contrato exacto de tools del servidor MCP (31). El conteo solo no alcanza: un server
+ * que expone 31 tools con una renombrada deja al agente sin la tool real.
  * Mantener en sincronia con TOOLS de src/mcp.js.
  */
 const EXPECTED_MCP_TOOLS = [
@@ -44,13 +44,17 @@ const EXPECTED_MCP_TOOLS = [
   'contextbase_swarm_stop',
   'contextbase_terminals',
   'contextbase_specialists',
+  'contextbase_memory',
+  'contextbase_lean',
+  'contextbase_sdd',
+  'contextbase_adapt',
 ];
 
 /** Tiempo maximo del handshake MCP completo (initialize + tools/list + salida limpia). */
 const DEFAULT_TIMEOUT_MS = 12000;
 
-/** Skills que el bucle EGM necesita; el tool funciona sin ellas, por eso faltantes = warn. */
-const REQUIRED_SKILLS = ['contextbase', 'contextbase-egm'];
+/** Skills nucleo instaladas por ContextBase. */
+const REQUIRED_SKILLS = ['contextbase', 'contextbase-egm', 'contextbase-lean', 'contextbase-sdd'];
 
 /**
  * Hogares de agente que se revisan para las skills globales.

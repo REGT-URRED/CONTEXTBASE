@@ -1,12 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { writeAtomic } from './fsutil.js';
 import { findOnPath, readMcpConfig } from './detect.js';
 
-function runCmd(cmd, timeout = 120000) {
+function runCmd(bin, args = [], timeout = 120000) {
   try {
-    const out = execSync(cmd, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout });
+    const useCmdShim = process.platform === 'win32' && /^(npm|npx|pnpm|yarn)$/i.test(bin);
+    const execBin = useCmdShim ? (process.env.ComSpec || 'cmd.exe') : bin;
+    const execArgs = useCmdShim ? ['/d', '/s', '/c', bin, ...args] : args;
+    const out = execFileSync(execBin, execArgs, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout,
+      windowsHide: true,
+      shell: false
+    });
     return { ok: true, output: String(out || '').trim() };
   } catch (e) {
     const err = (e && (e.stderr || e.message)) ? String(e.stderr || e.message).trim() : String(e);
@@ -38,11 +47,23 @@ const ALL_CLIS = ['opencode', 'claude', 'claude-code', 'kilo', 'cursor', 'windsu
 
 const REGISTRY = [
   {
+    id: 'contextbase-native',
+    name: 'contextbase-native',
+    description: 'Plataforma nativa completa (memoria estructurada, modo Lean, SDD adaptativo, revision 4R, EGM, especialistas y Telarana).',
+    cliSupport: [...ALL_CLIS],
+    dangerous: false,
+    detect: async () => ({ installed: true, evidence: ['integrado de fabrica en ContextBase'] }),
+    install: async () => ({ ok: true, output: 'Ya integrado en ContextBase.' }),
+    verify: async () => ({ ok: true, evidence: ['integrado'] })
+  },
+  {
     id: 'gentle-ai',
     name: 'gentle-ai',
-    description: 'Base tooling for agent environment (gentle-ai).',
+    description: 'Legado reemplazado por ContextBase nativo (memoria, SDD, orquestador y revision 4R).',
     cliSupport: [...ALL_CLIS],
     dangerous: true,
+    deprecated: true,
+    replacedBy: 'contextbase',
     detect: async () => {
       const evidence = [];
       let installed = false;
@@ -55,7 +76,7 @@ const REGISTRY = [
       return { installed, evidence };
     },
     install: async () => {
-      const r = await runCmd('npm install -g gentle-ai');
+      const r = await runCmd('npm', ['install', '-g', 'gentle-ai']);
       if (r.ok) return { ok: true, output: r.output };
       return { ok: false, error: r.error };
     },
@@ -85,7 +106,7 @@ const REGISTRY = [
       return { installed, evidence };
     },
     install: async () => {
-      const r = await runCmd('npm install -g superpowers');
+      const r = await runCmd('npm', ['install', '-g', 'superpowers']);
       if (r.ok) return { ok: true, output: r.output };
       return { ok: false, error: r.error };
     },
@@ -112,7 +133,7 @@ const REGISTRY = [
       return { installed, evidence };
     },
     install: async () => {
-      const r = await runCmd('npm install -g oh-my-openclaude');
+      const r = await runCmd('npm', ['install', '-g', 'oh-my-openclaude']);
       if (r.ok) return { ok: true, output: r.output };
       return { ok: false, error: r.error };
     },

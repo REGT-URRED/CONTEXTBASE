@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { scanFiles } from './scanner.js';
 import * as slop from './slop.js';
-import { cbError, emitCbError, writeAtomic } from './fsutil.js';
+import { cbError, emitCbError, withLock, writeAtomic } from './fsutil.js';
 import { isValidId, requireId, resolveInside } from './sandbox.js';
 import {
   defaultDeps,
@@ -726,10 +726,12 @@ export function startWeb(options = {}, deps) {
  * - RERUN: relanza Arañas en stale o bloqueadas en su worktree
  * - FAIL: corta bucles tras maxRetries (2 intentos) y escala a ATENCION_HUMANA
  */
-export function arbitrateWeb({ cwd, run, autoFix = true, maxRetries = 2 } = {}, deps) {
+export function arbitrateWeb({ cwd, run, autoFix = true, maxRetries = 2, force = false } = {}, deps) {
   const root = path.resolve(cwd || process.cwd());
   const d = deps || defaultDeps(root);
   const state = resolveRun(root, run);
+  const stateFile = path.join(runArea(root, SWARM_DIR, state.run, 'arbitrateWeb'), 'state.json');
+  const prevArbitratedAt = state.lastArbitratedAt || null;
   const statusInfo = swarmStatus({ cwd: root, run: state.run }, d);
   const collectInfo = swarmCollect({ cwd: root, run: state.run }, d);
   const integrity = checkWebIntegrity(root, state, d);
@@ -907,7 +909,30 @@ export function arbitrateWeb({ cwd, run, autoFix = true, maxRetries = 2 } = {}, 
 
   state.flowState = flowState;
   state.lastArbitratedAt = new Date().toISOString();
-  writeState(root, state);
+  const casWrite = () => {
+    const fresh = readState(root, state.run);
+    if (!force && fresh && fresh.lastArbitratedAt && fresh.lastArbitratedAt !== prevArbitratedAt) {
+      return false;
+    }
+    writeState(root, state);
+    return true;
+  };
+  let wrote = true;
+  try {
+    wrote = withLock(stateFile, casWrite, 2000);
+  } catch (err) {
+    if (err && err.code === 'CB_LOCK_BUSY') wrote = false;
+    else throw err;
+  }
+  if (!wrote) {
+    try {
+      const metricsPath = path.join(runArea(root, WEB_DIR, state.run, 'arbitrateWeb'), 'metrics.json');
+      if (fs.existsSync(metricsPath)) {
+        const cached = JSON.parse(fs.readFileSync(metricsPath, 'utf8'));
+        if (cached && cached.arbitration) return cached.arbitration;
+      }
+    } catch {}
+  }
 
   const economy = calculateTokenEconomy(root, state.workers, state.prey || state.task);
   const arbitration = {

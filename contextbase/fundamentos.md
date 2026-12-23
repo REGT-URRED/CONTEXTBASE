@@ -28,7 +28,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 
 ## 3. Arquitectura y Contexto Técnico General
 - **Nombre:** `contextbase`
-- **Versión:** `1.5.0`
+- **Versión:** `2.0.0`
 - **Ecosistema:** Node.js (ESM puro, >= 18.0.0)
 - **Dependencias Externas:** 0 (Zero-Dependencies)
 - **Binarios Registrados:** `contextbase`, `cb`, `openwiki`
@@ -52,7 +52,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/changelog.js`: Inserción de entradas y rotación de la bitácora a archivos anuales.
 - `src/fsutil.js`: Escritura atómica (`writeAtomic`, temporal + rename, sin `.tmp` huérfano), errores tipados `cbError`/`emitCbError` (`[ContextBase Error] <CODE> | <op> | <path> | <detalle>`) y bloqueo asesor por archivo con token de propiedad (`withLock` + `isLockOwnerAlive`: un lock con dueño vivo no se roba).
 - `src/hooks.js`: Hooks Git (`post-commit`, `post-merge`, `post-checkout`) y ejecutor de eventos de ciclo de vida (`runLifecycleHook`).
-- `src/mcp.js`: Servidor MCP sobre stdio con cola secuencial FIFO, instrucciones vivas, 7 resources, 2 prompts, 27 tools (incluye `contextbase_terminals`, `contextbase_egm_review` y `contextbase_specialists`) y watcher activo.
+- `src/mcp.js`: Servidor MCP sobre stdio con cola secuencial FIFO, instrucciones vivas, 13 resources, 3 prompts, 31 tools (incluye `contextbase_terminals`, `contextbase_egm_review`, `contextbase_specialists`, `contextbase_memory`, `contextbase_lean`, `contextbase_sdd` y `contextbase_adapt`) y watcher activo.
 - `src/bootstrap.js`: Recomendación y ejecución del arranque de un proyecto (`preview`, `run`).
 - `src/cli_extra.js`: Subcomandos extendidos del CLI (`swarm`, `specialists`, `bootstrap`, `guard`, `snapshot`, `restore`, `tools`, `mission`, `egm`, `sandbox`).
 - `src/detect.js`: Detección de CLIs instalados, binarios en `PATH` y lectura JSON/JSONC de configuraciones MCP.
@@ -60,7 +60,11 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/guard.js`: Protección de archivos sensibles con línea base, hash, escaneo de cambios sospechosos y refresco controlado de la línea base (`refreshBaseline`). El hash ignora el fin de línea (CRLF -> LF); un baseline con hash crudo se migra una sola vez al hash normalizado sin reportar deriva falsa.
 - `src/registry.js`: Registro de herramientas del proyecto y su estado habilitado.
 - `src/redundancy.js`: Detección de redundancia global (skills duplicados, referencias rotas, bloques `AGENTS.md` y MCP repetidos).
-- `src/review.js`: Revisión tipo thermos: diff, contenidos, prompts de revisor y fusión de reportes.
+- `src/memory.js`: Memoria estructurada cross-session (`entries.jsonl`, `index.json`), `topic_key` upsert, búsqueda BM25 determinista, detección de obsolescencia (`needs_review`), resúmenes de sesión y alcance `project`/`personal`.
+- `src/lean.js`: Disciplina minimalista de 7 escalones (modos `auto|lite|full|ultra|off`), mapa multi-lenguaje de símbolos (`contextbase/codebase-map.txt`), libro de deuda (`shortcut:` / `ponytail:`) y auditoría estática determinista.
+- `src/sdd.js`: Flujo SDD adaptativo (`trivial|standard|complex|parallel`) con DAG de fases, verificación determinista y archivo promovido a memoria y bitácora.
+- `src/adapt.js`: Perfil adaptativo universal (`contextbase/profile.json`), enrutamiento por complejidad y migración reversible desde Gentle-AI y Ponytail (`planMigration` / `applyMigration`).
+- `src/review.js`: Revisión thermos y modos `4r`, `judgment`, `refute` y `fix`, con prompts de revisor y fusión de reportes.
 - `src/slop.js`: Delivery gate antislop sobre el árbol de trabajo, con reglas de prosa y código por separado.
 - `src/snapshot.js`: Creación, listado, poda y restauración de snapshots del registro.
 - `src/egm.js`: Modelo de calidad EGM (Elephant-Goldfish): 10 personas, 5 estándares y 7 skills; revisión adversarial determinista (PASS/REFIX/RERUN/FAIL), convergencia por rondas limpias, detección de drift doc-código y comparación real contra una referencia git. `egmPulse` es el pulso que corre en el heartbeat y persiste el veredicto en `contextbase/egm/verdict.json`.
@@ -69,7 +73,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/specialists.js`: Deteccion de necesidades del proyecto por evidencia (dependencias, manifiestos y archivos), catalogo de 9 perfiles especialistas temporales (`frontend`, `backend`, `microservices`, `database`, `devops`, `testing`, `mobile`, `data`, `cli`), provision efimera en `contextbase/specialists/` + proyeccion multi-host OpenCode/Kilo/Claude (`.opencode/agents/`, `.kilo/agents/`, `.claude/agents/cb-*.md`), plan (`plan.md`), manifiesto con hashes (`active.json`), poda y retiro (`released.json`) y seleccion de perfiles por archivo para la Telarana. El resto de hosts usa los briefs canonicos + digest + `subagents.json`.
 - `src/swarm.js` y `src/swarm-agents.js`: Orquestación de enjambre por worktrees para `opencode` y `kilo`. El estado se valida antes de usarse (`validateState`/`loadStateFile`): un `state.json` corrupto lanza `CB_STATE_CORRUPT` sin filtrar el mensaje del parser; la escritura es atómica y cada ruta derivada pasa por `workerPath` con contención.
 - `src/prompts/`: Prompts de revisor `review-security.md`, `review-quality.md` y `mission-orchestration.md`.
-- `test/`: Suite de 298 pruebas con el runner nativo `node:test` (sin dependencias), incluyendo `test/specialists.test.js` (18), `test/qa-hardening.test.js`, `test/terminals.test.js` y los cinco archivos de hardening: `hardening-containment` (10), `hardening-cli-mcp` (17), `hardening-observability` (7), `autoconfig-backup-exclude` (10) y `egm-calibration` (8).
+- `test/`: Suite de 314 pruebas con el runner nativo `node:test` (sin dependencias), incluyendo `memory.test.js`, `lean.test.js`, `sdd.test.js`, `adapt.test.js`, `hardening-ola2.test.js`, `specialists.test.js` (18), `qa-hardening.test.js`, `terminals.test.js` y los cinco archivos de hardening de ola 1.
 - `src/env.js`: Criterio único `isTestEnv()`/`realAgentsAllowed()` (guard NODE_TEST_CONTEXT) para que ninguna ruta lance agentes reales bajo `node --test`.
 - `src/jsonc.js`: Fusión quirúrgica sobre JSONC (parse con posición de miembros, `setJsoncPath`, `appendJsoncArray`, `parseJsonc`) preservando comentarios.
 - `src/terminals.js`: Identificación de terminales/procesos de agente abiertos para el proyecto, cierre protegido (dry-run + `--yes`, nunca el propio árbol) y envío por contrato nativo (`opencode run --session` / `kilo run --session`). Tool MCP `contextbase_terminals` (list/close/send; close por defecto es dry-run, `confirm=true` ejecuta).
@@ -116,13 +120,13 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 <!-- CONTEXTBASE:SYNC:START -->
 ## Contexto Técnico Sincronizado (auto)
 > Generado por `contextbase sync`. No editar dentro de este bloque: se reemplaza completo.
-- **Versión:** 1.5.0
+- **Versión:** 2.0.0
 - **Ecosistema:** Node.js / JavaScript / TypeScript
 - **Frameworks:** Librerías estándar / Vanilla
-- **Lenguajes dominantes:** JavaScript (89), Markdown (17), JSON (2)
+- **Lenguajes dominantes:** JavaScript (98), Markdown (24), JSON (5)
 - **Dependencias:** Sin dependencias externas registradas.
 - **Scripts:** start, postinstall, auto, watch, test, audit, mcp, pack:release, test:ci, release:github
-- **Directorios raíz:** bin, contextbase, docs, scripts, skills, src, test
+- **Directorios raíz:** .claude, bin, contextbase, docs, scripts, skills, src, test
 <!-- CONTEXTBASE:SYNC:END -->
 
 ---

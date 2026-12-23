@@ -3,6 +3,9 @@ import path from 'node:path';
 import { check as guardCheck } from './guard.js';
 import { latestRun, readState } from './swarm.js';
 import { collectSpecialistsState } from './specialists.js';
+import { memoryContext } from './memory.js';
+import { getLeanMode, resolveEffectiveLeanMode, scanDebt } from './lean.js';
+import { listChanges } from './sdd.js';
 
 export const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.gemini/rules/contextbase.md', '.agents/rules/contextbase.md'];
 
@@ -121,6 +124,80 @@ function collectWebSummary(projectDir) {
   }
 }
 
+function collectProfileSummary(projectDir) {
+  try {
+    const file = path.join(projectDir, 'contextbase', 'profile.json');
+    if (!fs.existsSync(file)) return null;
+    const p = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!p || typeof p !== 'object') return null;
+    return {
+      ecosystems: Array.isArray(p.ecosystems) ? p.ecosystems : [],
+      packageManager: p.packageManager || null,
+      testCommand: p.commands && p.commands.test ? p.commands.test : null,
+      sizeTier: p.sizeTier || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function collectMapPreview(projectDir, maxChars = 1000) {
+  try {
+    const file = path.join(projectDir, 'contextbase', 'codebase-map.txt');
+    if (!fs.existsSync(file)) return '';
+    const raw = fs.readFileSync(file, 'utf8').trim();
+    return raw.length > maxChars ? raw.slice(0, maxChars) + '\n...' : raw;
+  } catch {
+    return '';
+  }
+}
+
+function collectLeanSummary(projectDir) {
+  try {
+    const mode = getLeanMode(projectDir);
+    const resolved = resolveEffectiveLeanMode(projectDir, { mode });
+    let debtNoTrigger = 0;
+    let debtTotal = 0;
+    const debtFile = path.join(projectDir, 'contextbase', 'debt.md');
+    if (fs.existsSync(debtFile)) {
+      const m = fs.readFileSync(debtFile, 'utf8').match(/(\d+)\s+marcadores,\s*(\d+)\s+sin trigger/i);
+      if (m) { debtTotal = Number(m[1]); debtNoTrigger = Number(m[2]); }
+    } else if (process.env.CONTEXTBASE_DIGEST_SCAN_DEBT === '1') {
+      const d = scanDebt(projectDir);
+      debtTotal = d.total;
+      debtNoTrigger = d.noTrigger;
+    }
+    return { mode, resolvedMode: resolved.effective, debtTotal, debtNoTrigger };
+  } catch {
+    return { mode: 'auto', resolvedMode: 'full', debtTotal: 0, debtNoTrigger: 0 };
+  }
+}
+
+function collectMemorySummary(projectDir) {
+  try {
+    return memoryContext(projectDir, { limit: 3 });
+  } catch {
+    return null;
+  }
+}
+
+function collectSddSummary(projectDir) {
+  try {
+    const list = listChanges(projectDir);
+    if (!list.active.length) return null;
+    return {
+      activeCount: list.active.length,
+      active: list.active.slice(0, 2).map((c) => ({
+        slug: c.slug,
+        complexity: c.complexity,
+        currentPhase: c.currentPhase || 'archive',
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function collectState(projectDir) {
   const contextDir = path.join(projectDir, 'contextbase');
   const read = f => { try { return fs.readFileSync(path.join(contextDir, f), 'utf8'); } catch { return ''; } };
@@ -139,6 +216,11 @@ export function collectState(projectDir) {
     web: collectWebSummary(projectDir),
     egm: collectEgmState(projectDir),
     specialists: (() => { try { return collectSpecialistsState(projectDir); } catch { return null; } })(),
+    profile: collectProfileSummary(projectDir),
+    lean: collectLeanSummary(projectDir),
+    memory: collectMemorySummary(projectDir),
+    sdd: collectSddSummary(projectDir),
+    codebaseMap: collectMapPreview(projectDir, 1000),
     guard: (() => { try { const r = guardCheck(projectDir); return { status: r.status, drifts: (r.drifts || []).map(d => ({ file: d.file, kind: d.kind })) }; } catch { return { status: 'unknown', drifts: [] }; } })()
   };
 }
@@ -168,6 +250,14 @@ export function buildDigest(state, ownVersion) {
   const lines = [];
   lines.push('# ContextBase :: ' + state.project);
   lines.push('Fecha: ' + date + ' | version CLI: ' + ownVersion + ' | Filosofia: "No es la IA, es quien controla a la IA"');
+  if (state.profile || state.lean) {
+    const bits = [];
+    if (state.profile && state.profile.ecosystems && state.profile.ecosystems.length) bits.push('Stack: ' + state.profile.ecosystems.join(','));
+    if (state.profile && state.profile.packageManager) bits.push('PM: ' + state.profile.packageManager);
+    if (state.profile && state.profile.testCommand) bits.push('Test: ' + state.profile.testCommand);
+    if (state.lean) bits.push('Lean: ' + (state.lean.mode === 'auto' ? `auto->${state.lean.resolvedMode}` : state.lean.mode));
+    if (bits.length) lines.push(bits.join(' | '));
+  }
   lines.push('');
   lines.push('## Tareas pendientes (' + state.tasks.pending.length + ')');
   if (state.tasks.pending.length === 0) lines.push('- Sin pendientes registradas.');
@@ -217,6 +307,36 @@ export function buildDigest(state, ownVersion) {
   const health = evaluateHealth(state, ownVersion);
   if (health.ok) lines.push('- OK');
   else health.problems.forEach(p => lines.push('- ' + p));
+  if (state.memory && (state.memory.latestSummary || (state.memory.recentDecisions && state.memory.recentDecisions.length) || state.memory.needsReview > 0)) {
+    lines.push('');
+    lines.push('## Memoria estructurada');
+    if (state.memory.latestSummary) {
+      const snippet = String(state.memory.latestSummary.content || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      lines.push('- Ultima sesion: ' + snippet);
+    }
+    for (const d of (state.memory.recentDecisions || []).slice(0, 3)) {
+      lines.push(`- [${d.type}] ${d.title}${d.lifecycle === 'needs_review' ? ' (needs_review)' : ''}`);
+    }
+    if (state.memory.needsReview > 0) {
+      lines.push(`- Aviso: ${state.memory.needsReview} recuerdo(s) en needs_review (contextbase memory review --action=list).`);
+    }
+  }
+  if (state.sdd && state.sdd.active && state.sdd.active.length) {
+    lines.push('');
+    lines.push('## SDD activo');
+    for (const c of state.sdd.active) {
+      lines.push(`- ${c.slug} (${c.complexity}) -> fase: ${c.currentPhase}`);
+    }
+  }
+  if (state.lean && state.lean.resolvedMode !== 'off') {
+    lines.push('');
+    lines.push('## Disciplina Lean');
+    lines.push('- Escalera: 1.Existe? 2.Reutiliza 3.Stdlib 4.Nativo 5.Dep instalada 6.Una linea 7.Minimo con prueba. No recortar seguridad/errores/a11y.');
+    if (state.lean.debtNoTrigger > 0) lines.push(`- Deuda: ${state.lean.debtNoTrigger} marcador(es) shortcut sin trigger (contextbase debt).`);
+    if (state.codebaseMap) {
+      lines.push(state.codebaseMap.slice(0, 900));
+    }
+  }
   lines.push('');
   lines.push('## Siguiente accion');
   if (state.security.critical > 0 || state.security.high > 0) lines.push('- Corregir brechas critical/high y registrarlas en tasklist.md.');

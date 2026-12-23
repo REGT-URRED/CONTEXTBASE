@@ -7,7 +7,7 @@ import * as snapshot from './snapshot.js';
 
 export function recommend(cli) {
   const c = String(cli || '').toLowerCase();
-  const ids = ['gentle-ai', 'superpowers'];
+  const ids = ['contextbase-native'];
   if (c.includes('claude')) ids.push('oh-my-openclaude');
   return ids;
 }

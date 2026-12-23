@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 const DEFAULT_IGNORES = [
   'node_modules',
@@ -260,9 +260,11 @@ export function extractProjectMetadata(projectDir) {
  */
 export function extractGitHistory(projectDir, limit = 10) {
   try {
-    const output = execSync(`git log -n ${limit} --pretty=format:"%ad | %s" --date=short`, {
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 10));
+    const output = execFileSync('git', ['log', '-n', String(safeLimit), '--pretty=format:%ad | %s', '--date=short'], {
       cwd: projectDir,
       encoding: 'utf8',
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 3000
     });
