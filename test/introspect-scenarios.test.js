@@ -179,19 +179,22 @@ test('CLI introspect, scenarios, egm unified (exit 0/1/2) y poda en installSkill
     assert.equal(rEgm.status, 0);
     assert.equal(JSON.parse(rEgm.stdout).verdict, 'PASS');
 
-    // Simular skills obsoletas en fakeHome y verificar poda
+    // Simular skills obsoletas en fakeHome y verificar poda total
     const obsLean = path.join(fakeHome, '.agents', 'skills', 'contextbase-lean');
     const obsSdd = path.join(fakeHome, '.config', 'opencode', 'skills', 'contextbase-sdd');
+    const obsEgm = path.join(fakeHome, '.gemini', 'config', 'skills', 'contextbase-egm');
     fs.mkdirSync(obsLean, { recursive: true });
     fs.mkdirSync(obsSdd, { recursive: true });
+    fs.mkdirSync(obsEgm, { recursive: true });
     fs.writeFileSync(path.join(obsLean, 'SKILL.md'), 'old');
     fs.writeFileSync(path.join(obsSdd, 'SKILL.md'), 'old');
+    fs.writeFileSync(path.join(obsEgm, 'SKILL.md'), 'old');
 
     installSkill('global', dir, fakeHome);
     assert.equal(fs.existsSync(obsLean), false);
     assert.equal(fs.existsSync(obsSdd), false);
+    assert.equal(fs.existsSync(obsEgm), false);
     assert.equal(fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'contextbase', 'SKILL.md')), true);
-    assert.equal(fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'contextbase-egm', 'SKILL.md')), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(fakeHome, { recursive: true, force: true });

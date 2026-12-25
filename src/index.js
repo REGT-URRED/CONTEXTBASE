@@ -64,7 +64,7 @@ export * as blueprint from './blueprint.js';
 export { getFastProjectIndex, introspectProject, callersOf, classifyScale } from './introspect.js';
 export { deduceScenarios, verifyScenarioCoverage, formatScenariosForDigest } from './scenarios.js';
 export { egmUnifiedVerify } from './egm.js';
-export { cleanProjectRedundancy, runAutonomousPipeline, discoverCapabilities } from './adapt.js';
+export { cleanProjectRedundancy, runAutonomousPipeline, discoverCapabilities, dispatchAutonomousCommand } from './adapt.js';
 export {
   BLUEPRINT_DIR,
   PROJECT_DOMAINS,

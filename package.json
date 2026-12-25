@@ -1,6 +1,6 @@
 {
   "name": "contextbase",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Suite autonoma, invisible y sin orquestadores de memoria estructurada, introspeccion REA, deduccion Happy+Unhappy Path, disciplina Lean, SDD adaptativo, EGM unificado, especialistas y Telarana para OpenCode y cualquier agente de codigo.",
   "type": "module",
   "main": "src/index.js",

@@ -2,7 +2,7 @@
 
 ## 1. Qué es y qué problema resuelve
 
-ContextBase v3.0.0 es una suite autónoma de memoria persistente, introspección acotada por evidencia, deducción automática de escenarios (`Happy Path` y `Unhappy Path`) y construcción guiada por fases estrictas para agentes de código. Opera sobre el agente nativo del host (`build`/`plan`) sin orquestadores externos (`gentle-ai`, `cb-orchestrator`, `engram`, `beads`, `ponytail`) y con cero dependencias de runtime.
+ContextBase v3.1.0 es una suite autónoma de memoria persistente, introspección acotada por evidencia, deducción automática de escenarios (`Happy Path` y `Unhappy Path`) y construcción guiada por fases estrictas para agentes de código. Opera de forma automática sobre el agente nativo del host (`build`/`plan`) sin orquestadores externos y con un único comando opcional **`/contextbase [texto libre]`** (CLI: `contextbase do [texto libre]`).
 
 La carpeta `contextbase/` almacena el estado vivo del proyecto; los plugins nativos, hooks, watcher, CLI y servidor MCP mantienen todo sincronizado de forma automática.
 
@@ -11,7 +11,7 @@ La carpeta `contextbase/` almacena el estado vivo del proyecto; los plugins nati
 1. **Autoconfiguración sin duplicación (`src/autoconfig.js`, `src/installer.js`, `src/rules.js`):**
    - Registra el servidor MCP `contextbase` con permisos preaprobados (`contextbase_*`) y el plugin `contextbase-auto.js` bajo el contrato OpenCode v2 `{ id, server, setup }` sin `effect`.
    - Mantiene un único plugin por host (si hay global válido no se crea copia local) y omite `.opencode/rules/contextbase.md` porque OpenCode ya lee `AGENTS.md`.
-   - Consolida las skills globales y de proyecto en 2: `contextbase` y `contextbase-egm`, podando `contextbase-lean` y `contextbase-sdd`.
+   - Consolida las skills globales y de proyecto en **1 sola skill** (`contextbase`, que integra la guía EGM), podando `contextbase-egm`, `contextbase-lean` y `contextbase-sdd`. En proyectos con skill global válida también elimina copias locales obsoletas en `.opencode/skills/contextbase`.
    - Registra las rutas autogeneradas (`contextbase/introspect.json`, `contextbase/.cache-index.json`, `contextbase/scenarios/`, `contextbase/blueprints/`) en `.git/info/exclude`.
 2. **Introspección REA y escala (`src/introspect.js`):**
    - `getFastProjectIndex` usa `git ls-files` (con fallback acotado por tiempo y caché de 30 s) y clasifica el repositorio en `micro`, `small`, `medium`, `large` o `monorepo`.
@@ -47,7 +47,8 @@ La carpeta `contextbase/` almacena el estado vivo del proyecto; los plugins nati
 
 ## 4. Superficie CLI, MCP y Plugin
 
-- **CLI principal v3.0.0:**
+- **CLI principal v3.1.0:**
+  - `contextbase do [texto libre] [--json]` (enrutador autónomo único; alias `run`)
   - `contextbase blueprint plan|status|gate|advance|contracts|list` (alias `obra`)
   - `contextbase adapt pipeline|capabilities|profile|route|introspect|scenarios|verify|clean`
   - `contextbase introspect [--goal "..."] [--callers <archivo|simbolo>]`
@@ -55,6 +56,6 @@ La carpeta `contextbase/` almacena el estado vivo del proyecto; los plugins nati
   - `contextbase egm unified|review|drift|personas|standards|skills`
   - `contextbase migrate [--dry-run|--apply]`
   - `contextbase memory`, `contextbase lean`, `contextbase debt`, `contextbase sdd`, `contextbase web`, `contextbase specialists`, `contextbase doctor`, `contextbase verify`
-- **Servidor MCP (`src/mcp.js`):** 31 tools (se mantiene el contrato exacto), 14 resources (incluye `contextbase://blueprint/active`) y 3 prompts. `contextbase_adapt` agrupa `profile`, `route`, `introspect`, `scenarios`, `verify`, `blueprint`, `pipeline`, `capabilities`, `clean` y `migrate`; `contextbase_egm_review` añade `unified`.
-- **Plugin OpenCode v2 (`contextbase-auto.js`):** comandos `/cb`, `/cb-build`, `/cb-scenarios`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`, además de guardia de rutas sensibles y compactación.
+- **Servidor MCP (`src/mcp.js`):** 31 tools (se mantiene el contrato exacto), 14 resources (incluye `contextbase://blueprint/active`) y `prompts/list` vacío (`[]`) para no poblar el menú con `/contextbase:contextbase_*` (`prompts/get` responde para `contextbase` y aliases legacy). `contextbase_adapt` incluye `auto`, `profile`, `route`, `introspect`, `scenarios`, `verify`, `blueprint`, `pipeline`, `capabilities`, `clean` y `migrate`.
+- **Plugin OpenCode v2 (`contextbase-auto.js`):** registra únicamente el comando `/contextbase`, además de guardia de rutas sensibles, captura de prompt para escenarios y hook de `compaction`.
 - **Publicación local sin GitHub Actions:** `scripts/release-github.mjs` ejecuta `npm test`, `verify --rounds 2` y `slop` localmente antes de empaquetar `contextbase.tgz` (sin `shell: true` en Windows).

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   buildProjectProfile,
   routeProblem,
@@ -10,7 +12,11 @@ import {
   cleanProjectRedundancy,
   runAutonomousPipeline,
   discoverCapabilities,
+  dispatchAutonomousCommand,
 } from '../src/adapt.js';
+import { memorySave } from '../src/memory.js';
+
+const BIN = fileURLToPath(new URL('../bin/contextbase.js', import.meta.url));
 
 function tmp(prefix = 'cb-adapt-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -114,7 +120,7 @@ test('adapt: planMigration y applyMigration eliminan orquestadores y restauran b
     assert.equal(afterMd.includes('old persona'), false);
     assert.equal(afterMd.includes('old engram'), false);
     assert.equal(afterMd.includes('broken'), false);
-    assert.ok(afterMd.includes('<!-- CONTEXTBASE:v3.0.0 -->'));
+    assert.ok(afterMd.includes('<!-- CONTEXTBASE:v3.1.0 -->'));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -160,6 +166,71 @@ test('adapt: cleanProjectRedundancy, runAutonomousPipeline y discoverCapabilitie
     assert.ok(pipe.scenarios.unhappyPaths.length >= 1);
     assert.ok(pipe.blueprint && pipe.blueprint.currentPhase);
     assert.equal(pipe.blueprint.currentPhase.id, 'terreno');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('adapt: dispatchAutonomousCommand enruta /contextbase unico y CLI do', () => {
+  const dir = tmp('cb-dispatch-');
+  const home = tmp('cb-dispatch-home-');
+  try {
+    fs.writeFileSync(path.join(dir, 'index.js'), 'export const x = 1;\n');
+    fs.mkdirSync(path.join(dir, 'test'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'test/index.test.js'), 'import assert from "node:assert/strict"; assert.equal(1, 1); assert.throws(() => { throw new Error("invalid"); });\n');
+    fs.mkdirSync(path.join(home, '.config', 'opencode', 'skills', 'contextbase'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.config', 'opencode', 'skills', 'contextbase', 'SKILL.md'), 'global');
+    fs.mkdirSync(path.join(dir, '.opencode', 'skills', 'contextbase'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.opencode', 'skills', 'contextbase', 'SKILL.md'), 'stale local');
+
+    // Entrada vacia -> build-or-continue con pipeline y obra activa
+    const rEmpty = dispatchAutonomousCommand(dir, '', { homeDir: home });
+    assert.equal(rEmpty.intent, 'build-or-continue');
+    assert.ok(rEmpty.agentDirective.includes('ContextBase Autónomo'));
+
+    // Verificacion de calidad
+    const rVerify = dispatchAutonomousCommand(dir, 'verificar calidad y pruebas', { homeDir: home });
+    assert.equal(rVerify.intent, 'verify-quality');
+    assert.equal(rVerify.data.coverage.verdict, 'READY');
+
+    // Compuerta de fase sin evidencia -> bloqueada; con evidencia -> avanza
+    const rGateBlock = dispatchAutonomousCommand(dir, 'avanzar fase', { homeDir: home });
+    assert.equal(rGateBlock.intent, 'blueprint-advance');
+    assert.equal(rGateBlock.data.advanced, false);
+    const rGateOk = dispatchAutonomousCommand(dir, 'avanzar fase', { homeDir: home, evidence: ['inspeccion REA'] });
+    assert.equal(rGateOk.data.advanced, true);
+
+    // Cambio de modo Lean
+    const rLean = dispatchAutonomousCommand(dir, 'modo lean ultra', { homeDir: home });
+    assert.equal(rLean.intent, 'lean-mode');
+    assert.equal(rLean.data.mode, 'ultra');
+
+    // Memoria
+    memorySave(dir, { title: 'Usar ESM puro', content: 'Cero dependencias', type: 'decision', topic_key: 'arch/esm' });
+    const rMem = dispatchAutonomousCommand(dir, 'recordar ESM', { homeDir: home });
+    assert.equal(rMem.intent, 'memory');
+    assert.ok(rMem.summary.includes('1 resultado'));
+
+    // Limpieza (elimina copia local obsoleta si existe global)
+    const rClean = dispatchAutonomousCommand(dir, 'limpiar redundancias', { homeDir: home });
+    assert.equal(rClean.intent, 'maintenance');
+    assert.equal(fs.existsSync(path.join(dir, '.opencode', 'skills', 'contextbase')), false);
+
+    // Modo paralelo Telarana
+    const rPar = dispatchAutonomousCommand(dir, 'construir api y frontend en paralelo', { homeDir: home });
+    assert.equal(rPar.intent, 'parallel-web');
+    assert.ok(rPar.data.route.useTelarana);
+
+    // CLI contextbase do --json
+    const cliOut = execFileSync(process.execPath, [BIN, 'do', 'verificar', '--json'], {
+      cwd: dir,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10000,
+    });
+    const parsed = JSON.parse(cliOut);
+    assert.equal(parsed.intent, 'verify-quality');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });

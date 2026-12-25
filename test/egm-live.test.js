@@ -135,26 +135,26 @@ test('el veredicto persistido es JSON valido con tool egm y marca ISO', () => {
 // Instalador: una skill no es la unica
 // ---------------------------------------------------------------------------
 
-test('installSkill global instala contextbase y contextbase-egm respetando el contenido original', () => {
+test('installSkill global instala solo contextbase y poda contextbase-egm', () => {
   const home = tmp('cb-egm-home-');
   const proyecto = tmp('cb-egm-proj-');
+  const staleEgm = path.join(home, '.agents', 'skills', 'contextbase-egm');
+  fs.mkdirSync(staleEgm, { recursive: true });
+  fs.writeFileSync(path.join(staleEgm, 'SKILL.md'), 'legacy', 'utf8');
 
   const instalados = installSkill('global', proyecto, home);
 
   const base = path.join(home, '.agents', 'skills', 'contextbase', 'SKILL.md');
-  const egm = path.join(home, '.agents', 'skills', 'contextbase-egm', 'SKILL.md');
-
-  assert.equal(fs.existsSync(base), true, 'debe seguir instalando la skill contextbase');
-  assert.equal(fs.existsSync(egm), true, 'debe instalar tambien la skill contextbase-egm');
+  assert.equal(fs.existsSync(base), true, 'debe instalar la skill unica contextbase');
   assert.ok(instalados.includes(base), 'la ruta instalada debe estar en el resultado');
-  assert.ok(instalados.includes(egm), 'la ruta de contextbase-egm debe estar en el resultado');
+  assert.equal(fs.existsSync(staleEgm), false, 'debe podar la skill consolidada contextbase-egm');
 
   const fuente = fs.readFileSync(path.join(REPO_ROOT, 'skills', 'contextbase', 'SKILL.md'), 'utf8');
   assert.equal(fs.readFileSync(base, 'utf8'), fuente, 'el contenido de contextbase no debe cambiar');
 
-  assert.equal(fs.existsSync(path.join(home, '.config', 'opencode', 'skills', 'contextbase-egm', 'SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(home, '.kilo', 'skills', 'contextbase-egm', 'SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'contextbase-egm', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(home, '.config', 'opencode', 'skills', 'contextbase', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(home, '.kilo', 'skills', 'contextbase', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(home, '.gemini', 'config', 'skills', 'contextbase', 'SKILL.md')), true);
 });
 
 test('installSkill global elimina copias legacy del plugin en ~/.opencode', () => {
@@ -175,21 +175,21 @@ test('installSkill global elimina copias legacy del plugin en ~/.opencode', () =
     'la sincronizacion de skills del home legacy debe mantenerse');
 });
 
-test('installSkill workspace instala todas las skills en el proyecto', () => {
+test('installSkill workspace instala solo la skill unica contextbase en el proyecto', () => {
   const home = tmp('cb-egm-home2-');
   const proyecto = tmp('cb-egm-proj2-');
 
   installSkill('workspace', proyecto, home);
 
   assert.equal(fs.existsSync(path.join(proyecto, '.agents', 'skills', 'contextbase', 'SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(proyecto, '.agents', 'skills', 'contextbase-egm', 'SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(proyecto, '.opencode', 'skills', 'contextbase-egm', 'SKILL.md')), true);
-  assert.equal(fs.existsSync(path.join(proyecto, '.kilo', 'skills', 'contextbase-egm', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(proyecto, '.opencode', 'skills', 'contextbase', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(proyecto, '.kilo', 'skills', 'contextbase', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(proyecto, '.agents', 'skills', 'contextbase-egm')), false);
 });
 
-test('la skill contextbase-egm del repositorio tiene frontmatter con name y description', () => {
-  const file = path.join(REPO_ROOT, 'skills', 'contextbase-egm', 'SKILL.md');
-  assert.equal(fs.existsSync(file), true, 'debe existir skills/contextbase-egm/SKILL.md');
+test('la skill unica contextbase del repositorio incluye la guia EGM y frontmatter valido', () => {
+  const file = path.join(REPO_ROOT, 'skills', 'contextbase', 'SKILL.md');
+  assert.equal(fs.existsSync(file), true, 'debe existir skills/contextbase/SKILL.md');
 
   const raw = fs.readFileSync(file, 'utf8');
   const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
@@ -198,7 +198,8 @@ test('la skill contextbase-egm del repositorio tiene frontmatter con name y desc
   const name = fm[1].match(/^name:\s*(.+)$/m);
   const description = fm[1].match(/^description:\s*(.+)$/m);
   assert.ok(name, 'el frontmatter debe declarar name');
-  assert.equal(name[1].trim(), 'contextbase-egm');
+  assert.equal(name[1].trim(), 'contextbase');
   assert.ok(description, 'el frontmatter debe declarar description');
-  assert.ok(description[1].trim().length > 20, 'la description debe explicar cuando usar la skill');
+  assert.ok(description[1].includes('/contextbase'), 'la description debe mencionar el comando unico /contextbase');
+  assert.ok(raw.includes('PASS') && raw.includes('REFIX') && raw.includes('EGM'), 'debe integrar el flujo EGM unificado');
 });

@@ -18,7 +18,7 @@ const EXPORT_FORMATS = new Set(['json', 'html']);
 const LIFECYCLE_EVENTS = new Set([
   'session-start', 'digest', 'web-pulse', 'task-add', 'task-done',
   'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout',
-  'compaction', 'user-prompt', 'lean-mode'
+  'compaction', 'user-prompt', 'lean-mode', 'command'
 ]);
 
 function mcpParamError(op, detail) {
@@ -85,7 +85,7 @@ const TOOLS = [
   { name: 'contextbase_memory', description: 'Memoria estructurada cross-session (reemplazo de Engram): action=save|search|context|get|update|review|summary|stats con soporte de topic_key, BM25 y deteccion de obsolescencia.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'search', 'context', 'get', 'update', 'review', 'summary', 'stats'] }, id: { type: 'number' }, title: { type: 'string' }, content: { type: 'string' }, query: { type: 'string' }, type: { type: 'string' }, scope: { type: 'string' }, topic_key: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, files: { type: 'array', items: { type: 'string' } }, status: { type: 'string' }, limit: { type: 'number' }, reviewAction: { type: 'string' }, reason: { type: 'string' }, goal: { type: 'string' }, supersededBy: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { name: 'contextbase_lean', description: 'Disciplina Lean de 7 escalones (reemplazo de Ponytail): action=status|set|map|debt|audit|instructions. Modos: auto|lite|full|ultra|off.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'set', 'map', 'debt', 'audit', 'instructions'] }, mode: { type: 'string' }, global: { type: 'boolean' }, budget: { type: 'number' }, save: { type: 'boolean' }, marker: { type: 'string' }, scope: { type: 'string' }, base: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { name: 'contextbase_sdd', description: 'Flujo SDD adaptativo (reemplazo de Gentle-AI SDD): action=status|classify|new|phase|advance|verify|archive|list.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'classify', 'new', 'phase', 'advance', 'verify', 'archive', 'list'] }, slug: { type: 'string' }, goal: { type: 'string' }, complexity: { type: 'string' }, phase: { type: 'string' }, status: { type: 'string' }, content: { type: 'string' }, note: { type: 'string' }, force: { type: 'boolean' } }, required: ['action'], additionalProperties: false } },
-  { name: 'contextbase_adapt', description: 'Adaptabilidad universal, pipeline atomico (code-mode), introspeccion REA, Happy+Unhappy Path, obra jerarquica por fases estrictas (blueprint), contratos conductuales, limpieza y migracion sin orquestadores.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['profile', 'route', 'introspect', 'scenarios', 'verify', 'blueprint', 'pipeline', 'capabilities', 'clean', 'migrate'] }, op: { type: 'string', enum: ['plan', 'status', 'gate', 'advance', 'contracts', 'verify-contracts', 'list'] }, id: { type: 'string' }, phase: { type: 'string' }, goal: { type: 'string' }, query: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, evidence: { type: 'array', items: { type: 'string' } }, artifacts: { type: 'array', items: { type: 'string' } }, contracts: { type: 'array', items: { type: 'object' } }, cases: { type: 'array', items: { type: 'object' } }, provisionCrew: { type: 'boolean' }, runCommands: { type: 'boolean' }, runEgm: { type: 'boolean' }, target: { type: 'string' }, base: { type: 'string' }, persist: { type: 'boolean' }, force: { type: 'boolean' }, dryRun: { type: 'boolean' }, apply: { type: 'boolean' }, keepAgents: { type: 'array', items: { type: 'string' } } }, required: ['action'], additionalProperties: false } }
+  { name: 'contextbase_adapt', description: 'Enrutador autonomo unico (action=auto), adaptabilidad universal, pipeline atomico (code-mode), introspeccion REA, Happy+Unhappy Path, obra por fases estrictas (blueprint), contratos conductuales, limpieza y migracion sin orquestadores.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['auto', 'profile', 'route', 'introspect', 'scenarios', 'verify', 'blueprint', 'pipeline', 'capabilities', 'clean', 'migrate'] }, op: { type: 'string', enum: ['plan', 'status', 'gate', 'advance', 'contracts', 'verify-contracts', 'list'] }, id: { type: 'string' }, phase: { type: 'string' }, goal: { type: 'string' }, query: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, evidence: { type: 'array', items: { type: 'string' } }, artifacts: { type: 'array', items: { type: 'string' } }, contracts: { type: 'array', items: { type: 'object' } }, cases: { type: 'array', items: { type: 'object' } }, provisionCrew: { type: 'boolean' }, runCommands: { type: 'boolean' }, runEgm: { type: 'boolean' }, target: { type: 'string' }, base: { type: 'string' }, persist: { type: 'boolean' }, force: { type: 'boolean' }, dryRun: { type: 'boolean' }, apply: { type: 'boolean' }, keepAgents: { type: 'array', items: { type: 'string' } } }, required: ['action'], additionalProperties: false } }
 ];
 
 const RESOURCES = [
@@ -105,23 +105,10 @@ const RESOURCES = [
   { uri: 'contextbase://blueprint/active', name: 'Obra Activa (Blueprint)', description: 'Plano maestro activo con Dueño(s), Directores, cuadrilla y fases estrictas', mimeType: 'application/json' }
 ];
 
-const PROMPTS = [
-  {
-    name: 'contextbase_session',
-    description: 'Carga automaticamente el contexto persistente y las tareas pendientes al iniciar sesion.',
-    arguments: []
-  },
-  {
-    name: 'contextbase_mission',
-    description: 'Carga el protocolo Lead Orchestrator para ejecucion resiliente y cobertura de pruebas.',
-    arguments: []
-  },
-  {
-    name: 'contextbase_adapt',
-    description: 'Carga el perfil adaptativo, mapa de reutilizacion y disciplina Lean para cualquier proyecto o problema.',
-    arguments: []
-  }
-];
+// Vacio intencionalmente: evita que los hosts llenen el menu con /contextbase:contextbase_*.
+// El unico comando visible para el usuario es `/contextbase`, y `prompts/get` sigue respondiendo
+// a `contextbase` (y aliases legacy) para compatibilidad programatica.
+const PROMPTS = [];
 
 async function readResourceContent(uri, projectDir) {
   const state = collectState(projectDir);
@@ -453,6 +440,9 @@ async function callTool(name, args = {}, projectDir) {
   if (name === 'contextbase_adapt') {
     const adapt = await import('./adapt.js');
     const action = String((args && args.action) || 'profile');
+    if (action === 'auto') {
+      return JSON.stringify(adapt.dispatchAutonomousCommand(projectDir, args.goal || args.query || ''), null, 2);
+    }
     if (action === 'profile') return JSON.stringify(adapt.buildProjectProfile(projectDir), null, 2);
     if (action === 'route') return JSON.stringify(adapt.routeProblem(projectDir, args.goal || ''), null, 2);
     if (action === 'introspect') {
@@ -775,8 +765,21 @@ export async function startMcpServer(projectDir = process.cwd()) {
       }
       if (method === 'prompts/list') return reply({ jsonrpc: '2.0', id, result: { prompts: PROMPTS } });
       if (method === 'prompts/get') {
-        const name = (params && params.name) || 'contextbase_session';
+        const name = (params && params.name) || 'contextbase';
         try { autoEnsure(projectDir); } catch {}
+        if (name === 'contextbase') {
+          const adapt = await import('./adapt.js');
+          const textArg = String((params && params.arguments && (params.arguments.input || params.arguments.goal || params.arguments.text)) || '');
+          const res = adapt.dispatchAutonomousCommand(projectDir, textArg);
+          return reply({
+            jsonrpc: '2.0',
+            id,
+            result: {
+              description: 'Modo autonomo unico de ContextBase',
+              messages: [{ role: 'user', content: { type: 'text', text: res.agentDirective } }]
+            }
+          });
+        }
         if (name === 'contextbase_mission') {
           const mission = await import('./mission.js');
           return reply({

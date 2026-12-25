@@ -66,7 +66,7 @@ function skipHomeDir(targetDir, silent = false) {
 const LIFECYCLE_EVENTS = new Set([
   'session-start', 'digest', 'web-pulse', 'task-add', 'task-done',
   'post-tool', 'session-stop', 'stop', 'post-commit', 'post-merge', 'post-checkout',
-  'compaction', 'user-prompt', 'lean-mode'
+  'compaction', 'user-prompt', 'lean-mode', 'command'
 ]);
 
 /**
@@ -105,6 +105,8 @@ function showHelp() {
   banner();
   console.log(`${c.bold}USO:${c.reset}`);
   console.log(`  ${c.green}contextbase${c.reset} [comando] [opciones]\n`);
+  console.log(`${c.bold}COMANDO UNICO AUTONOMO (en OpenCode/Antigravity/Claude usa /contextbase):${c.reset}`);
+  console.log(`  ${c.cyan}do${c.reset} [texto libre] [--json]  Enrutador autonomo unico: deduce estado, obra, Happy+Unhappy y ejecuta lo necesario.\n`);
   console.log(`${c.bold}COMANDOS PRINCIPALES:${c.reset}`);
   console.log(`  ${c.cyan}init${c.reset}                  Inicializa contextbase y autoconfigura todos los agentes.`);
   console.log(`  ${c.cyan}auto${c.reset} | ${c.cyan}setup${c.reset}          Configura ejecución 100% automática (MCP, plugins, permisos, hooks).`);

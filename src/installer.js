@@ -13,7 +13,7 @@ const SKILLS_ROOT = path.resolve(__dirname, '..', 'skills');
  * Skills legacy consolidadas dentro de la skill nucleo `contextbase` en v3.0.0.
  * Se podan automaticamente de todos los hogares globales y de proyecto al instalar.
  */
-export const OBSOLETE_SKILLS = ['contextbase-lean', 'contextbase-sdd'];
+export const OBSOLETE_SKILLS = ['contextbase-egm', 'contextbase-lean', 'contextbase-sdd'];
 
 /**
  * Descubre todas las skills del paquete: cada subdirectorio de skills/ con un SKILL.md.

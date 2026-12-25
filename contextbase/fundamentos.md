@@ -28,7 +28,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 
 ## 3. Arquitectura y Contexto Técnico General
 - **Nombre:** `contextbase`
-- **Versión:** `3.0.0`
+- **Versión:** `3.1.0`
 - **Ecosistema:** Node.js (ESM puro, >= 18.0.0)
 - **Dependencias Externas:** 0 (Zero-Dependencies)
 - **Binarios Registrados:** `contextbase`, `cb`, `openwiki`
@@ -45,14 +45,14 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/watcher.js`: Observador en tiempo real y demonio en segundo plano que sincroniza cambios del árbol de trabajo hacia `contextbase/`.
 - `src/scanner.js`: Escáner de sistema de archivos, detector de stacks/commits/TODOs y motor Repomix.
 - `src/generator.js`: Generador de `fundamentos.md`, `changelog.md` y `tasklist.md`.
-- `src/rules.js`: Inyector universal de reglas de agente v3.0.0 (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.gemini/rules/contextbase.md`, `.agents/rules/contextbase.md`, `.kilo/rules/contextbase.md`). Poda `.opencode/rules/contextbase.md` cuando existe `AGENTS.md`.
-- `src/installer.js`: Instalador de las 2 skills consolidadas (`contextbase` y `contextbase-egm`) con poda automática de `contextbase-lean` y `contextbase-sdd`.
+- `src/rules.js`: Inyector universal de reglas de agente v3.1.0 (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.gemini/rules/contextbase.md`, `.agents/rules/contextbase.md`, `.kilo/rules/contextbase.md`). Poda `.opencode/rules/contextbase.md` cuando existe `AGENTS.md`.
+- `src/installer.js`: Instalador de la skill única consolidada (`contextbase`) con poda automática de `contextbase-egm`, `contextbase-lean` y `contextbase-sdd`.
 - `src/maintenance.js`: Motor de mantenimiento preventivo (inventario de componentes, frescura de versiones y verificación de brechas de seguridad).
 - `src/context.js`: Estado estructurado del proyecto, digest compacto para agentes y evaluación de salud.
 - `src/changelog.js`: Inserción de entradas y rotación de la bitácora a archivos anuales.
 - `src/fsutil.js`: Escritura atómica (`writeAtomic`, temporal + rename, sin `.tmp` huérfano), errores tipados `cbError`/`emitCbError` (`[ContextBase Error] <CODE> | <op> | <path> | <detalle>`) y bloqueo asesor por archivo con token de propiedad (`withLock` + `isLockOwnerAlive`: un lock con dueño vivo no se roba).
 - `src/hooks.js`: Hooks Git (`post-commit`, `post-merge`, `post-checkout`) y ejecutor de eventos de ciclo de vida (`runLifecycleHook`).
-- `src/mcp.js`: Servidor MCP sobre stdio con cola secuencial FIFO, instrucciones vivas v3.0.0, 14 resources (incluye `contextbase://blueprint/active`), 3 prompts, 31 tools y watcher activo.
+- `src/mcp.js`: Servidor MCP sobre stdio con cola secuencial FIFO, instrucciones vivas v3.1.0, 14 resources (incluye `contextbase://blueprint/active`), `prompts/list` vacío (evita comandos `/contextbase:*` duplicados; `prompts/get` atiende `contextbase`), 31 tools y watcher activo.
 - `src/bootstrap.js`: Recomendación y ejecución del arranque de un proyecto (`preview`, `run`).
 - `src/cli_extra.js`: Subcomandos extendidos del CLI (`swarm`, `specialists`, `bootstrap`, `guard`, `snapshot`, `restore`, `tools`, `mission`, `egm`, `sandbox`).
 - `src/detect.js`: Detección de CLIs instalados, binarios en `PATH` y lectura JSON/JSONC de configuraciones MCP.
@@ -63,7 +63,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/memory.js`: Memoria estructurada cross-session (`entries.jsonl`, `index.json`), `topic_key` upsert, búsqueda BM25 determinista, detección de obsolescencia (`needs_review`), resúmenes de sesión y alcance `project`/`personal`.
 - `src/lean.js`: Disciplina minimalista de 7 escalones (modos `auto|lite|full|ultra|off`), mapa multi-lenguaje de símbolos (`contextbase/codebase-map.txt`), libro de deuda (`shortcut:` / `ponytail:`) y auditoría estática determinista.
 - `src/sdd.js`: Flujo SDD adaptativo (`trivial|standard|complex|parallel`) con DAG de fases, verificación determinista y archivo promovido a memoria y bitácora.
-- `src/adapt.js`: Perfil adaptativo universal (`contextbase/profile.json`), enrutamiento por complejidad, pipeline atómico (`runAutonomousPipeline`), catálogo progresivo (`discoverCapabilities`), limpieza de redundancias (`cleanProjectRedundancy`) y migración reversible sin orquestadores (`planMigration` / `applyMigration`).
+- `src/adapt.js`: Enrutador autónomo único (`dispatchAutonomousCommand` para `/contextbase` y `contextbase do`), perfil adaptativo universal (`contextbase/profile.json`), enrutamiento por complejidad, pipeline atómico (`runAutonomousPipeline`), catálogo progresivo (`discoverCapabilities`), limpieza de redundancias (`cleanProjectRedundancy`, incluyendo copias locales obsoletas en `.opencode/skills/contextbase`) y migración reversible sin orquestadores (`planMigration` / `applyMigration`).
 - `src/introspect.js`: Introspección REA acotada por evidencia (`examined` / `notExamined`), índice rápido en una pasada con caché de 30 s, escala (`micro`, `small`, `medium`, `large`, `monorepo`), superficies operativas, hotspots y `callersOf`.
 - `src/scenarios.js`: Deducción autónoma de decisiones técnicas, Happy Paths y Unhappy Paths (`deduceScenarios`), auditoría de riesgos y cobertura en pruebas (`verifyScenarioCoverage`) y resumen compacto para el digest.
 - `src/blueprint.js`: Obra jerárquica multi-dueños (`owner-*` con `ownershipBoundary` disjunto), directores (`arquitecto`, `ingeniero`, `guardian-calidad`), cuadrilla dinámica, fases estrictas bloqueadas por compuertas (`CB_PHASE_ORDER`), contratos `requires`/`ensures`/`invariants` y verificación de equivalencia conductual (`shell: false`).
@@ -76,11 +76,11 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - `src/specialists.js`: Deteccion de necesidades del proyecto por evidencia (dependencias, manifiestos y archivos), catalogo de 9 perfiles especialistas temporales (`frontend`, `backend`, `microservices`, `database`, `devops`, `testing`, `mobile`, `data`, `cli`), provision efimera en `contextbase/specialists/` + proyeccion multi-host OpenCode/Kilo/Claude (`.opencode/agents/`, `.kilo/agents/`, `.claude/agents/cb-*.md`), plan (`plan.md`), manifiesto con hashes (`active.json`), poda y retiro (`released.json`) y seleccion de perfiles por archivo para la Telarana. El resto de hosts usa los briefs canonicos + digest + `subagents.json`.
 - `src/swarm.js` y `src/swarm-agents.js`: Orquestación de enjambre por worktrees para `opencode` y `kilo`. El estado se valida antes de usarse (`validateState`/`loadStateFile`): un `state.json` corrupto lanza `CB_STATE_CORRUPT` sin filtrar el mensaje del parser; la escritura es atómica y cada ruta derivada pasa por `workerPath` con contención.
 - `src/prompts/`: Prompts de revisor `review-security.md`, `review-quality.md` y `mission-orchestration.md`.
-- `test/`: Suite de 323 pruebas con el runner nativo `node:test` (sin dependencias), incluyendo `introspect-scenarios.test.js`, `blueprint.test.js`, `memory.test.js`, `lean.test.js`, `sdd.test.js`, `adapt.test.js`, `hardening-ola2.test.js`, `specialists.test.js` (18), `qa-hardening.test.js`, `terminals.test.js` y los cinco archivos de hardening de ola 1.
+- `test/`: Suite de 324 pruebas con el runner nativo `node:test` (sin dependencias), incluyendo `introspect-scenarios.test.js`, `blueprint.test.js`, `memory.test.js`, `lean.test.js`, `sdd.test.js`, `adapt.test.js`, `hardening-ola2.test.js`, `specialists.test.js` (18), `qa-hardening.test.js`, `terminals.test.js` y los cinco archivos de hardening de ola 1.
 - `src/env.js`: Criterio único `isTestEnv()`/`realAgentsAllowed()` (guard NODE_TEST_CONTEXT) para que ninguna ruta lance agentes reales bajo `node --test`.
 - `src/jsonc.js`: Fusión quirúrgica sobre JSONC (parse con posición de miembros, `setJsoncPath`, `appendJsoncArray`, `parseJsonc`) preservando comentarios.
 - `src/terminals.js`: Identificación de terminales/procesos de agente abiertos para el proyecto, cierre protegido (dry-run + `--yes`, nunca el propio árbol) y envío por contrato nativo (`opencode run --session` / `kilo run --session`). Tool MCP `contextbase_terminals` (list/close/send; close por defecto es dry-run, `confirm=true` ejecuta).
-- `skills/contextbase/SKILL.md` y `skills/contextbase-egm/SKILL.md`: las 2 skills consolidadas de ContextBase v3.0.0.
+- `skills/contextbase/SKILL.md`: skill única consolidada de ContextBase v3.1.0 (incluye la guía EGM y el comando único `/contextbase`).
 - `docs/FUNCIONAMIENTO.md`: Documentación funcional completa del flujo automático, introspección REA, escenarios Happy+Unhappy, blueprint por fases estrictas, plugins, hooks, watcher, MCP, Strands y swarm.
 
 ### Contratos del Sistema (2026-11-11)
@@ -93,7 +93,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - **Esquema del host:** la fusion del config se adapta al esquema instalado (v1: `plugin`/`permission`/`mcp.<n>`; v2: `plugins`/`permissions`/`mcp.servers`) y es idempotente: si no hay cambios reales no se reescribe el archivo (reescribirlo dispara la recarga del host y el churn).
 - **Directorio personal:** el home no es un proyecto. Ninguna ruta (`init`, `auto`, `status`, `log`, `sync`) deja scaffolding en la raíz del directorio personal.
 - **Sandbox (plan de contingencia):** una operación delicada se ejecuta sobre una copia aislada (`contextbase sandbox run`), se listan los cambios y solo se promote al proyecto real con `contextbase sandbox apply`. `auto` e `init` aceptan `--sandbox` para ese modo.
-- **EGM (calidad):** el modelo corre en el heartbeat (`autoEnsure` -> `egmPulse`), el veredicto vive en `contextbase/egm/verdict.json`, aparece en el digest vivo con una accion concreta y la skill `contextbase-egm` enseña el bucle revisión -> corrección -> PASS. `contextbase egm review|drift|personas|standards|skills` es determinista y sin modelos. Un directorio de documentación inexistente se reporta como `missingDocs`, nunca como "sin drift"; un objetivo que no es Markdown puede alcanzar PASS con los revisores aplicables en `skipped`.
+- **EGM (calidad):** el modelo corre en el heartbeat (`autoEnsure` -> `egmPulse`), el veredicto vive en `contextbase/egm/verdict.json`, aparece en el digest vivo con una accion concreta y la skill única `contextbase` enseña el bucle revisión -> corrección -> PASS. `contextbase egm review|drift|personas|standards|skills` es determinista y sin modelos. Un directorio de documentación inexistente se reporta como `missingDocs`, nunca como "sin drift"; un objetivo que no es Markdown puede alcanzar PASS con los revisores aplicables en `skipped`.
 - **MCP:** ninguna tool puede escribir en stdout durante una llamada (el stream JSON-RPC se corrompe); la salida se captura y viaja en el contenido de la respuesta. Un servidor MCP es un proceso por cliente: reconectar significa un proceso nuevo, y el anterior debe salir con codigo 0.
 - **Guard de pruebas:** toda ruta que pueda lanzar procesos de agente (swarm/web/auto/hooks/watcher) está inerte bajo `NODE_TEST_CONTEXT`; `node --test` debe terminar solo y en segundos.
 - **Autogestión (sin intervención manual):** ContextBase cierra automáticamente las terminales de sus propios workers cuando el trabajo terminó (`done`; `stale` solo con `--include-stale`), registra el SDK de Strands en `contextbase/strands/sdk.json` y lo instala en segundo plano si falta (`CONTEXTBASE_STRANDS_AUTOINSTALL=0` lo desactiva). El runner `strands_runner.py` degrada sin traza: modo seco sin SDK (salida 0) y modo degradado sin credenciales de proveedor (salida 3).
@@ -105,7 +105,7 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 - **Integridad de estado:** `state.json` corrupto lanza `CB_STATE_CORRUPT` (sin filtrar el mensaje del parser); la escritura es atómica (`writeAtomic`, sin `.tmp` huérfano) y los locks usan token de propiedad (`withLock` + `isLockOwnerAlive`: no se roba un lock con dueño vivo).
 - **Sandbox atómico:** `applySandbox` planifica y respalda antes de escribir; si un archivo falla a mitad, revierte todo lo aplicado y lanza `CB_SANDBOX_APPLY`. Id inválido, sandbox ausente o rechazos se informan en el resultado y el CLI sale con 1.
 - **MCP robusto:** `installStdoutGuard` desvía a stderr cualquier escritura ajena al descriptor original; `params.arguments` no-objeto y `params.name` desconocido responden `-32602`; EPIPE sale con 0; SIGTERM/SIGINT apagan limpio; cerrar stdin drena las respuestas en vuelo sin truncarlas.
-- **Doctor:** verifica `EXPECTED_MCP_TOOLS` = 31, las 2 skills consolidadas (`contextbase`, `contextbase-egm`) y que el config global v2 no contenga claves v1 que el host descarta en silencio (`prompt`, `permission`, `variant`); un stdout no JSON-RPC falla el handshake con `stdout contaminado`.
+- **Doctor:** verifica `EXPECTED_MCP_TOOLS` = 31, la skill única consolidada (`contextbase`) y que el config global v2 no contenga claves v1 que el host descarta en silencio (`prompt`, `permission`, `variant`); un stdout no JSON-RPC falla el handshake con `stdout contaminado`.
 - **EGM calibrado:** `advisory` no cuenta para el veredicto; la distinción mención/afirmación y el tipo de documento evitan falsos blockers sin ablandar el modelo (una afirmación falsa sigue dando blocker + FAIL).
 
 ### Cuadrilla Temporal de Especialistas (2026-12-15)
@@ -123,10 +123,10 @@ Este sistema resuelve la pérdida de contexto y continuidad técnica entre sesio
 <!-- CONTEXTBASE:SYNC:START -->
 ## Contexto Técnico Sincronizado (auto)
 > Generado por `contextbase sync`. No editar dentro de este bloque: se reemplaza completo.
-- **Versión:** 3.0.0
+- **Versión:** 3.1.0
 - **Ecosistema:** Node.js / JavaScript / TypeScript
 - **Frameworks:** Librerías estándar / Vanilla
-- **Lenguajes dominantes:** JavaScript (103), Markdown (22), JSON (9)
+- **Lenguajes dominantes:** JavaScript (103), Markdown (22), JSON (11)
 - **Dependencias:** Sin dependencias externas registradas.
 - **Scripts:** start, postinstall, auto, watch, test, audit, mcp, pack:release, test:ci, release:github
 - **Directorios raíz:** .claude, bin, contextbase, docs, scripts, skills, src, test

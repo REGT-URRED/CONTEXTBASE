@@ -54,7 +54,7 @@ const EXPECTED_MCP_TOOLS = [
 const DEFAULT_TIMEOUT_MS = 12000;
 
 /** Skills nucleo instaladas por ContextBase. */
-const REQUIRED_SKILLS = ['contextbase', 'contextbase-egm'];
+const REQUIRED_SKILLS = ['contextbase'];
 
 /**
  * Hogares de agente que se revisan para las skills globales.

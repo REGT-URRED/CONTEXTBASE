@@ -8,6 +8,7 @@ import { autoFinalizeSpiderWorktree, autoPulseWeb, PHILOSOPHY } from './web.js';
 import { memorySave, memorySessionSummary } from './memory.js';
 import { buildLeanInstructions, getLeanMode, normalizeLeanMode, setLeanMode } from './lean.js';
 import { deduceScenarios, verifyScenarioCoverage } from './scenarios.js';
+import { dispatchAutonomousCommand } from './adapt.js';
 
 function shellQuote(text) {
   return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -240,9 +241,25 @@ export async function runLifecycleHook(event = 'session-start', projectDir = pro
     return `lean ${saved.mode}`;
   }
 
+  if (evt === 'command') {
+    const wantJson = cleanArgs.includes('--json');
+    const text = cleanArgs.filter((a) => a !== '--json').join(' ').trim();
+    const res = dispatchAutonomousCommand(root, text);
+    return wantJson ? JSON.stringify(res, null, 2) : res.agentDirective;
+  }
+
   if (evt === 'user-prompt') {
     const promptText = String((payload && (payload.prompt || payload.message)) || cleanArgs.join(' ') || '').trim();
     const low = promptText.toLowerCase();
+    if (/^\/contextbase(?:\s|$)/.test(low)) {
+      const rest = promptText.replace(/^\/contextbase\s*/i, '').trim();
+      try {
+        const res = dispatchAutonomousCommand(root, rest);
+        return res.agentDirective;
+      } catch {
+        return '';
+      }
+    }
     if (/^\/cb-lean(?:\s|$)/.test(low)) {
       const parts = low.split(/\s+/);
       if (parts[1] === 'default' && normalizeLeanMode(parts[2])) {

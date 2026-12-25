@@ -61,6 +61,15 @@ function failSandbox(err, op, cwd) {
 
 export async function runExtra(command, args, cwd) {
   cwd = cwd || process.cwd();
+  if (command === 'do' || command === 'run') {
+    const adapt = await import('./adapt.js');
+    const json = args.includes('--json');
+    const text = args.slice(1).filter((a) => a !== '--json').join(' ').trim();
+    const res = adapt.dispatchAutonomousCommand(cwd, text);
+    console.log(json ? JSON.stringify(res, null, 2) : res.agentDirective);
+    return true;
+  }
+
   if (command === 'mission') {
     console.log(missionText());
     return true;
@@ -162,6 +171,10 @@ export async function runExtra(command, args, cwd) {
 
   if (command === 'sdd') {
     return runSddCommand(args, cwd);
+  }
+
+  if (command === 'do' || command === 'run') {
+    return runDoCommand(args, cwd);
   }
 
   if (command === 'blueprint' || command === 'obra') {
@@ -1294,10 +1307,37 @@ async function runBlueprintCommand(args, cwd) {
   }
 }
 
+async function runDoCommand(args, cwd) {
+  const adapt = await import('./adapt.js');
+  const json = args.includes('--json');
+  const text = args.slice(1).filter((a) => a !== '--json' && a !== '--').join(' ').trim();
+  try {
+    const res = adapt.dispatchAutonomousCommand(cwd, text);
+    console.log(json ? JSON.stringify(res, null, 2) : res.agentDirective);
+    return true;
+  } catch (err) {
+    console.error(c.red + (err.message || String(err)) + c.reset);
+    process.exitCode = err.code === 'CB_USAGE' ? 2 : 1;
+    return true;
+  }
+}
+
 async function runAdaptCommand(args, cwd) {
   const adapt = await import('./adapt.js');
   const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'profile';
   const flags = parseFlags(args.slice(1));
+  if (sub === 'auto' || sub === 'do') {
+    const text = args.slice(2).filter((a) => a !== '--json' && a !== '--').join(' ').trim();
+    const res = adapt.dispatchAutonomousCommand(cwd, text);
+    console.log(flags.json ? JSON.stringify(res, null, 2) : res.agentDirective);
+    return true;
+  }
+  if (sub === 'auto' || sub === 'do') {
+    const text = args.slice(2).filter((a) => a !== '--json').join(' ').trim();
+    const res = adapt.dispatchAutonomousCommand(cwd, text);
+    console.log(flags.json ? JSON.stringify(res, null, 2) : res.agentDirective);
+    return true;
+  }
   if (sub === 'profile') {
     const profile = adapt.buildProjectProfile(cwd, { persist: !flags['no-persist'] });
     console.log(JSON.stringify(profile, null, 2));

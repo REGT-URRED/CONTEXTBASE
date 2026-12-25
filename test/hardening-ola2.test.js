@@ -30,13 +30,16 @@ test('hardening-ola2: guard no reporta falso drift en directorios opcionales aus
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('hardening-ola2: plugin v2 conserva contrato valido y agrega compaction, secretos y /cb-*', () => {
+test('hardening-ola2: plugin v2 conserva contrato valido y expone comando unico /contextbase', () => {
   const src = buildOpenCodePluginSource();
   const checkRes = validateOpenCodePluginSource(src);
   assert.equal(checkRes.ok, true, checkRes.problems.join(', '));
   assert.ok(src.includes('ctx.session.hook("compaction"'));
   assert.ok(src.includes('ctx.command.transform'));
-  assert.ok(src.includes('cb-lean'));
+  assert.ok(src.includes('name: "contextbase"'));
+  assert.equal(src.includes('name: "cb-lean"'), false);
+  assert.equal(src.includes('name: "cb-sdd"'), false);
+  assert.equal(src.includes('name: "cb-doctor"'), false);
   assert.ok(src.includes('checkSecretPath'));
   assert.doesNotMatch(src, /^\s*effect\s*:/m);
 });

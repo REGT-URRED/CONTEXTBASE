@@ -10,11 +10,11 @@ Suite autónoma, sin orquestadores externos y sin dependencias (`Zero dependenci
 
 Las sesiones con agentes empiezan sin memoria, repiten trabajo, saltan de la base al cierre sin verificar escenarios de error y dependen de orquestadores o plugins superpuestos (`gentle-ai`, `engram`, `beads`, `ponytail`) que duplican reglas y rompen el arranque del host.
 
-## La solución en v3.0.0: autónoma, automática y autoconstruible
+## La solución en v3.1.0: automática y con un único comando `/contextbase`
 
-ContextBase opera sobre el agente nativo (`build`/`plan` en OpenCode, Antigravity, Kilo Code, Claude Code y otros hosts) sin orquestadores externos y sin exigir invocación manual:
+ContextBase opera de forma automática sobre el agente nativo (`build`/`plan` en OpenCode, Antigravity, Kilo Code, Claude Code y otros hosts) sin orquestadores externos y sin llenar el menú de comandos. Si deseas invocarlo a mano, solo existe **`/contextbase [texto libre]`** (en terminal: `contextbase do [texto libre]`), que deduce la intención y el estado real del proyecto sin pedir subcomandos:
 
-1. **Autoconfiguración y un solo punto de verdad (`postinstall` / `autoEnsure` / `contextbase auto`):** registra el servidor MCP `contextbase` (31 tools, 14 resources, 3 prompts), permisos `contextbase_*` y el plugin `contextbase-auto.js` (`{ id, server, setup }`, sin `effect`). Poda automáticamente copias duplicadas y skills obsoletas (`contextbase-lean`, `contextbase-sdd`).
+1. **Autoconfiguración y un solo punto de verdad (`postinstall` / `autoEnsure` / `contextbase auto`):** registra el servidor MCP `contextbase` (31 tools, 14 resources, 0 prompts visibles en el menú), permisos `contextbase_*` y el plugin `contextbase-auto.js` (`{ id, server, setup }`, sin `effect`) con un único comando `/contextbase`. Poda automáticamente copias duplicadas y skills obsoletas (`contextbase-egm`, `contextbase-lean`, `contextbase-sdd`).
 2. **Introspección REA acotada por evidencia (`src/introspect.js`):** índice rápido en una sola pasada (caché de 30 s) que clasifica la escala (`micro`, `small`, `medium`, `large`, `monorepo`), detecta puntos de entrada, superficies (`routes`, `cliCommands`, `schemas`, `trustBoundaries`), hotspots y llamadores (`callersOf`), declarando `examined` y `notExamined` para no asumir código no leído.
 3. **Deducción automática de Happy + Unhappy Path (`src/scenarios.js`):** infiere decisiones técnicas, escenarios positivos y escenarios negativos (inputs inválidos, rutas ausentes, traversal, fallos IO/red/timeout, seguridad) y audita riesgos en código y pruebas (`READY`, `NEEDS_UNHAPPY_COVERAGE`, `FIX_RISKS`).
 4. **Obra jerárquica multi-dueños por fases estrictas (`src/blueprint.js`):** para proyectos nuevos o multi-módulo, organiza **Dueño(s)** con fronteras de propiedad disjuntas (`ownershipBoundary`), **Directores** (`arquitecto`, `ingeniero`, `guardian-calidad`) y **cuadrilla dinámica** contratada solo según la necesidad. Bloquea saltos de fase con `CB_PHASE_ORDER`:
@@ -31,6 +31,7 @@ ContextBase opera sobre el agente nativo (`build`/`plan` en OpenCode, Antigravit
 
 | Capacidad | Módulo | Comandos CLI | Tool MCP |
 | :--- | :--- | :--- | :--- |
+| Enrutador autónomo único (`/contextbase`) | `src/adapt.js` | `contextbase do [texto libre]` | `contextbase_adapt` (`auto`) |
 | Obra jerárquica, multi-dueños, fases estrictas y contratos conductuales | `src/blueprint.js` | `contextbase blueprint <plan, status, gate, advance, contracts, list>` (alias `obra`) | `contextbase_adapt` (`blueprint`) |
 | Pipeline atómico y descubrimiento progresivo | `src/adapt.js` | `contextbase adapt <pipeline, capabilities, profile, route, clean>` | `contextbase_adapt` (`pipeline`, `capabilities`) |
 | Introspección REA y escala | `src/introspect.js` | `contextbase introspect [--goal "..."] [--callers <ref>]` | `contextbase_adapt` (`introspect`) |
@@ -44,9 +45,9 @@ ContextBase opera sobre el agente nativo (`build`/`plan` en OpenCode, Antigravit
 | Cuadrilla temporal de especialistas por evidencia | `src/specialists.js` | `contextbase specialists <status, plan, provision, release>` | `contextbase_specialists` |
 | Migración limpia sin orquestadores | `src/adapt.js` | `contextbase migrate [--dry-run, --apply]` | `contextbase_adapt` (`migrate`) |
 
-El servidor MCP mantiene **31 tools**, **14 resources** y **3 prompts**. Las skills instaladas se consolidan en **2** (`contextbase` y `contextbase-egm`).
+El servidor MCP mantiene **31 tools** y **14 resources**; `prompts/list` devuelve `[]` para evitar entradas `/contextbase:contextbase_*` redundantes (`prompts/get` sigue disponible para `contextbase` y aliases legacy). Todo queda consolidado en **1 sola skill** (`contextbase`), que incluye también la guía EGM.
 
-El plugin de OpenCode v2 (`contextbase-auto.js`) expone los comandos `/cb`, `/cb-build`, `/cb-scenarios`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`, además de guardia de secretos y hook de `compaction`.
+El plugin de OpenCode v2 (`contextbase-auto.js`) expone únicamente el comando **`/contextbase`** (en lugar de 11 comandos `/cb-*`), además de guardia de secretos, captura de prompt para escenarios y hook de `compaction`.
 
 ---
 
@@ -86,9 +87,9 @@ contextbase adapt clean
 
 | Entorno | Integración |
 | :--- | :--- |
-| **OpenCode** | `opencode.json` (MCP + `permissions`) + plugin global `contextbase-auto.js` (`{ id, server, setup }`) + `AGENTS.md` (sin `.opencode/rules/contextbase.md` duplicado) + 2 skills |
-| **Antigravity / Gemini CLI** | `AGENTS.md` + `.gemini/rules/contextbase.md` + hooks `--antigravity` + 2 skills globales |
-| **Kilo Code** | `kilo.json` + `.kilo/rules/contextbase.md` + `.kilocode/mcp.json` + 2 skills |
+| **OpenCode** | `opencode.json` (MCP + `permissions`) + plugin global `contextbase-auto.js` (`{ id, server, setup }`, comando único `/contextbase`) + `AGENTS.md` (sin `.opencode/rules/contextbase.md` duplicado) + 1 skill |
+| **Antigravity / Gemini CLI** | `AGENTS.md` + `.gemini/rules/contextbase.md` + hooks `--antigravity` + 1 skill global |
+| **Kilo Code** | `kilo.json` + `.kilo/rules/contextbase.md` + `.kilocode/mcp.json` + 1 skill |
 | **Claude Code** | `.mcp.json` + `.claude/settings.json` (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `PostToolUse`, `Stop`) + `CLAUDE.md` |
 | **Cursor / Windsurf** | `.cursor/mcp.json`, `.cursor/rules/contextbase.mdc`, `.cursorrules`, `.windsurf/mcp.json`, `.windsurfrules` |
 | **Pi / Hermes** | Extensión MCP y compactación en `~/.pi` y `~/.hermes` cuando existen |
@@ -101,7 +102,7 @@ Detalles de compatibilidad y solución de conflictos en [`docs/COMPATIBILIDAD-OP
 
 - **Sandbox de contingencia:** `contextbase sandbox run|list|apply|rm` y `--sandbox` en `auto`/`init`.
 - **Verificación local antes de publicar (`npm run release:github`):**
-  1. `npm test` (323 pruebas con `node:test`).
+  1. `npm test` (suite `node:test`, 0 fallos).
   2. `contextbase verify --rounds 2` (matriz probabilística Happy/Unhappy del Árbitro).
   3. `contextbase slop` (puerta anti-slop sobre el diff).
   4. `contextbase egm unified --target contextbase/fundamentos.md` y `contextbase egm drift --docs docs`.
@@ -131,12 +132,12 @@ src/specialists.js      cuadrilla temporal de especialistas por evidencia
 src/auto.js             latido silencioso, refresco incremental y pulso EGM
 src/autoconfig.js       autoconfiguración resiliente y plugin OpenCode v2
 src/hooks.js            hooks Git y ciclo de vida (user-prompt, compaction, session-stop)
-src/mcp.js              servidor MCP stdio (31 tools, 14 resources, 3 prompts)
-src/installer.js        instalación de 2 skills consolidadas y poda de skills obsoletas
-src/rules.js            inyección del bloque v3.0.0 sin duplicación en .opencode/rules/
+src/mcp.js              servidor MCP stdio (31 tools, 14 resources, 0 prompts en menú)
+src/installer.js        instalación de la skill única contextbase y poda de obsoletas
+src/rules.js            inyección del bloque v3.1.0 sin duplicación en .opencode/rules/
 src/doctor.js           diagnóstico global y handshake MCP real
 scripts/release-github.mjs  verificación local y publicación de contextbase.tgz sin Actions
-skills/                 contextbase y contextbase-egm
+skills/contextbase/     skill única consolidada (incluye guía EGM unificada)
 ```
 
 ---

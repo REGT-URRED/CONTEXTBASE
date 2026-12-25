@@ -8,9 +8,11 @@ import { backupConfig, pickOpenCodeConfigPath, validateOpenCodePluginSource } fr
 import { CONTEXTBASE_RULE_BLOCK, CONTEXTBASE_VERSION } from './rules.js';
 import { OBSOLETE_SKILLS } from './installer.js';
 import { detectSpecialistNeeds } from './specialists.js';
-import { buildCodebaseMap, resolveEffectiveLeanMode } from './lean.js';
+import { buildCodebaseMap, resolveEffectiveLeanMode, setLeanMode, normalizeLeanMode, scanDebt } from './lean.js';
 import { classifyComplexity } from './sdd.js';
-import { memorySearch } from './memory.js';
+import { memorySearch, memoryContext } from './memory.js';
+import { check as guardCheck } from './guard.js';
+import { egmUnifiedVerify } from './egm.js';
 import { introspectProject } from './introspect.js';
 import { deduceScenarios, verifyScenarioCoverage } from './scenarios.js';
 import {
@@ -566,10 +568,21 @@ export function cleanProjectRedundancy(projectDir = process.cwd(), options = {})
     }
   }
 
-  // 2. Skills obsoletas consolidadas en workspace
+  // 2. Skills obsoletas consolidadas en workspace y copia local duplicada si existe global
   for (const base of ['.agents/skills', '.opencode/skills', '.kilo/skills']) {
     for (const obsolete of OBSOLETE_SKILLS) {
-      removePath(path.join(root, ...base.split('/'), obsolete), 'skill consolidada en contextbase v3.0.0');
+      removePath(path.join(root, ...base.split('/'), obsolete), 'skill consolidada en contextbase');
+    }
+  }
+  const globalOcSkill = path.join(homeDir, '.config', 'opencode', 'skills', 'contextbase', 'SKILL.md');
+  const localOcSkillDir = path.join(root, '.opencode', 'skills', 'contextbase');
+  if (fs.existsSync(globalOcSkill) && fs.existsSync(localOcSkillDir)) {
+    removePath(localOcSkillDir, 'skill global ya activa (evita copia local desactualizada en OpenCode)');
+    if (!dryRun) {
+      const skillsDir = path.dirname(localOcSkillDir);
+      try {
+        if (fs.existsSync(skillsDir) && fs.readdirSync(skillsDir).length === 0) fs.rmdirSync(skillsDir);
+      } catch {}
     }
   }
 
@@ -766,6 +779,211 @@ export function runAutonomousPipeline(projectDir = process.cwd(), options = {}) 
     nextAction: activePhase
       ? `Ejecutar únicamente la fase "${activePhase.id}" (${activePhase.effects}) sin tocar fases posteriores; al terminar correr: contextbase blueprint advance --id ${blueprint.id}`
       : `Verificar cierre con contextbase egm unified`,
+  };
+}
+
+/**
+ * Enrutador autónomo único para `/contextbase [texto libre]` y `contextbase do [texto]`.
+ * Analiza la intención natural + el estado real del proyecto y ejecuta automáticamente
+ * lo que corresponda sin obligar al usuario a recordar subcomandos.
+ */
+export function dispatchAutonomousCommand(projectDir = process.cwd(), inputText = '', options = {}) {
+  const root = path.resolve(projectDir || process.cwd());
+  const raw = String(inputText || '').trim().replace(/^\/contextbase\s*/i, '').trim();
+  const low = raw.toLowerCase();
+
+  const buildDirective = (title, lines, nextAction) => {
+    const out = [
+      `# ContextBase Autónomo :: ${title}`,
+      ...lines.filter(Boolean),
+      `Siguiente acción: ${nextAction}`,
+    ].join('\n');
+    return out.length > 1600 ? `${out.slice(0, 1597)}...` : out;
+  };
+
+  // 1. Cambio de modo Lean
+  if (/^(\/cb-lean\b|modo\s+(lean|lite|full|ultra|auto|normal|off)|lean\s+(auto|lite|full|ultra|off)|desactivar\s+lean|stop\s+lean|activar\s+lean)/i.test(low)) {
+    const modeMatch = low.match(/\b(auto|lite|full|ultra|off|normal)\b/);
+    const requested = modeMatch ? (modeMatch[1] === 'normal' ? 'off' : modeMatch[1]) : 'auto';
+    const targetMode = normalizeLeanMode(requested) || 'auto';
+    const saved = setLeanMode(root, targetMode, { global: /\bglobal|default\b/.test(low) });
+    const summary = `Modo Lean actualizado a "${saved.mode}" (${saved.scope}).`;
+    const nextAction = `Continuar aplicando disciplina Lean (${saved.mode}) sin recortar seguridad ni manejo de errores.`;
+    return {
+      intent: 'lean-mode',
+      input: raw,
+      summary,
+      data: saved,
+      nextAction,
+      agentDirective: buildDirective('Modo Lean', [`- ${summary}`], nextAction),
+    };
+  }
+
+  // 2. Avance o compuerta de fase en obra activa
+  if (/\b(avanzar\s+fase|siguiente\s+fase|cerrar\s+fase|aprobar\s+compuerta|pasar\s+a\s+fase|compuerta)\b/i.test(low)) {
+    const bp = getActiveBlueprint(root);
+    if (!bp) {
+      const pipe = runAutonomousPipeline(root, { goal: raw, ...options });
+      const nextAction = pipe.nextAction;
+      return {
+        intent: 'blueprint-advance',
+        input: raw,
+        summary: 'No había obra activa; se creó el plano maestro automáticamente.',
+        data: pipe,
+        nextAction,
+        agentDirective: buildDirective('Nueva Obra Creada', [
+          `- Obra: ${pipe.blueprint ? pipe.blueprint.id : 'sin obra'} | Escala: ${pipe.scale}`,
+          pipe.blueprint && pipe.blueprint.currentPhase ? `- Fase activa: ${pipe.blueprint.currentPhase.id} (${pipe.blueprint.currentPhase.effects})` : '',
+        ], nextAction),
+      };
+    }
+    const activePhase = bp.phases.find((p) => p.status === 'active') || null;
+    const gate = gatePhase(root, bp.id, activePhase ? activePhase.id : null, {
+      evidence: options.evidence,
+      artifacts: options.artifacts,
+      autoEvidence: Boolean(options.autoEvidence),
+    });
+    let result = { blueprintId: bp.id, gate, advanced: false, currentPhase: activePhase ? activePhase.id : null };
+    if (gate.passed && options.advance !== false) {
+      result = advanceBlueprintPhase(root, bp.id, {
+        evidence: options.evidence,
+        artifacts: options.artifacts,
+        autoEvidence: Boolean(options.autoEvidence),
+      });
+    }
+    const summary = result.advanced
+      ? `Fase "${result.previousPhase}" aprobada; fase activa ahora: "${result.currentPhase || 'completada'}".`
+      : `Compuerta de "${gate.phaseId}" bloqueada: ${gate.blockers.join('; ') || 'falta evidencia'}.`;
+    const nextAction = result.advanced
+      ? (result.currentPhase ? `Ejecutar exclusivamente la fase "${result.currentPhase}" sin mezclar fases futuras.` : 'Obra finalizada y registrada en memoria.')
+      : `Resolver bloqueos de "${gate.phaseId}" (${gate.blockers.join('; ')}) antes de avanzar.`;
+    return {
+      intent: 'blueprint-advance',
+      input: raw,
+      summary,
+      data: result,
+      nextAction,
+      agentDirective: buildDirective('Compuerta de Fase', [`- Obra: ${bp.id}`, `- ${summary}`], nextAction),
+    };
+  }
+
+  // 3. Verificación integral de calidad, EGM, slop, cobertura y deuda
+  if (/\b(verificar|verifica|revisar|revisa|auditar|audita|calidad|egm|slop|deriva|deuda|cobertura|pruebas|seguridad)\b/i.test(low)) {
+    const egm = egmUnifiedVerify(root, { persist: false, base: options.base });
+    const cov = verifyScenarioCoverage(root, { base: options.base, files: options.files });
+    const debt = scanDebt(root);
+    const guard = (() => { try { return guardCheck(root); } catch { return { status: 'unknown', drifts: [] }; } })();
+    const summary = `Veredicto EGM unificado: ${egm.verdict} | Cobertura Happy+Unhappy: ${cov.verdict} (${cov.readinessScore}/100) | Deuda shortcut: ${debt.total} (${debt.noTrigger} sin trigger) | Guardia: ${guard.status}.`;
+    const issues = [
+      ...(egm.reasons || []),
+      ...(cov.missingCoverage || []).slice(0, 3),
+    ];
+    const nextAction = egm.verdict === 'PASS' && cov.verdict === 'READY'
+      ? 'Calidad verificada en PASS; listo para registrar en changelog/memoria y cerrar.'
+      : `Corregir antes de cerrar: ${issues.slice(0, 3).join(' | ') || 'revisar hallazgos'}.`;
+    return {
+      intent: 'verify-quality',
+      input: raw,
+      summary,
+      data: { egm, coverage: cov, debt: { total: debt.total, noTrigger: debt.noTrigger }, guard },
+      nextAction,
+      agentDirective: buildDirective('Verificación Integral', [
+        `- ${summary}`,
+        ...issues.slice(0, 4).map((i) => `- Hallazgo: ${i}`),
+      ], nextAction),
+    };
+  }
+
+  // 4. Mantenimiento, diagnóstico, limpieza de redundancias y migración segura (dry-run)
+  if (/\b(limpiar|limpia|redundancia|duplicado|migrar|migra|diagnosticar|diagnostico|doctor|reparar)\b/i.test(low)) {
+    const wantMigrate = /\bmigra/i.test(low);
+    const clean = cleanProjectRedundancy(root, { dryRun: Boolean(options.dryRun), homeDir: options.homeDir });
+    const migration = wantMigrate ? planMigration({ homeDir: options.homeDir }) : null;
+    const summary = wantMigrate
+      ? `Limpieza local: ${clean.totalCleaned} ajuste(s). Migración global (dry-run): ${migration.totalActions} acción(es) detectada(s) sin tocar configuraciones del usuario.`
+      : `Limpieza de redundancias completada: ${clean.totalCleaned} elemento(s) depurado(s).`;
+    const nextAction = wantMigrate && migration && migration.totalActions > 0
+      ? 'Revisar el plan de migración y confirmar con `contextbase migrate --apply` si deseas aplicarlo.'
+      : 'Entorno depurado; ejecutar `contextbase doctor` si deseas comprobar la instalación global.';
+    return {
+      intent: 'maintenance',
+      input: raw,
+      summary,
+      data: { clean, migration },
+      nextAction,
+      agentDirective: buildDirective('Mantenimiento y Limpieza', [`- ${summary}`], nextAction),
+    };
+  }
+
+  // 5. Consulta de memoria estructurada
+  if (/\b(recordar|recuerda|memoria|decisiones|que decidimos|buscar en memoria|historial)\b/i.test(low)) {
+    const query = raw.replace(/\b(recordar|recuerda|memoria|buscar en memoria|que decidimos)\b/gi, '').trim();
+    const res = query ? memorySearch(root, { query, limit: 5 }, options) : memoryContext(root, { limit: 5 });
+    const hits = Array.isArray(res && res.results) ? res.results : ((res && res.recentDecisions) || []);
+    const summary = query
+      ? `Memoria ("${query}"): ${hits.length} resultado(s) relevantes.`
+      : `Memoria del proyecto: ${(res && res.active) || hits.length} recuerdo(s) activos.`;
+    const nextAction = hits.length
+      ? 'Usar las decisiones recuperadas como restricción vigente antes de editar.'
+      : 'Sin recuerdos previos sobre este tema; registrar nuevas decisiones duraderas con contextbase_memory.';
+    return {
+      intent: 'memory',
+      input: raw,
+      summary,
+      data: res,
+      nextAction,
+      agentDirective: buildDirective('Memoria Estructurada', [
+        `- ${summary}`,
+        ...hits.slice(0, 4).map((h) => `- [${h.type || 'info'}] ${h.title}`),
+      ], nextAction),
+    };
+  }
+
+  // 6. Trabajo paralelo / Telaraña multi-dueños
+  if (/\b(en paralelo|telarana|telaraña|swarm|varios modulos|multi-?modulo|multi-?agente|spiders)\b/i.test(low)) {
+    const route = routeProblem(root, raw, options);
+    const pipe = runAutonomousPipeline(root, { goal: raw, ...options });
+    const summary = `Modo Telaraña deducido (${route.complexity}, ${route.suggestedSpiders} arañas sugeridas, ${pipe.blueprint ? pipe.blueprint.ownersCount : 1} dueño(s)).`;
+    const nextAction = route.nextCommand;
+    return {
+      intent: 'parallel-web',
+      input: raw,
+      summary,
+      data: { route, pipeline: pipe },
+      nextAction,
+      agentDirective: buildDirective('Telaraña Paralela Multi-Dueños', [
+        `- ${summary}`,
+        `- Escala: ${pipe.scale} | Happy: ${pipe.scenarios.happyPaths.length} | Unhappy: ${pipe.scenarios.unhappyPaths.length}`,
+        pipe.blueprint && pipe.blueprint.currentPhase ? `- Fase inicial obligatoria: ${pipe.blueprint.currentPhase.id}` : '',
+      ], nextAction),
+    };
+  }
+
+  // 7. Defecto autónomo: construir, continuar o diagnosticar el estado completo en 1 paso
+  const pipe = runAutonomousPipeline(root, { goal: raw, ...options });
+  const phase = pipe.blueprint && pipe.blueprint.currentPhase;
+  const summary = phase
+    ? `Proyecto ${pipe.scale} | Obra "${pipe.blueprint.id}" en fase [${phase.order}/${phase.total}] "${phase.id}" (${phase.effects}) | Happy: ${pipe.scenarios.happyPaths.length}, Unhappy: ${pipe.scenarios.unhappyPaths.length} | Cobertura: ${pipe.coverage.verdict}.`
+    : `Proyecto ${pipe.scale} | Lean: ${pipe.leanMode} | Happy: ${pipe.scenarios.happyPaths.length}, Unhappy: ${pipe.scenarios.unhappyPaths.length} | Cobertura: ${pipe.coverage.verdict}.`;
+
+  const lines = [
+    `- Objetivo: ${pipe.goal}`,
+    `- ${summary}`,
+    `- Evidencia REA (${pipe.introspection.boundaries.scopeMode}): ${pipe.introspection.boundaries.examinedCount} inspeccionado(s), ${pipe.introspection.boundaries.notExaminedCount} en notExamined.`,
+    ...pipe.scenarios.happyPaths.slice(0, 2).map((h) => `- Happy [${h.id}]: ${h.title}`),
+    ...pipe.scenarios.unhappyPaths.slice(0, 3).map((u) => `- Unhappy [${u.id}]: ${u.title}`),
+  ];
+  if (phase && phase.forbiddenActions && phase.forbiddenActions.length) {
+    lines.push(`- Prohibido en esta fase: ${phase.forbiddenActions.join('; ')}`);
+  }
+
+  return {
+    intent: 'build-or-continue',
+    input: raw,
+    summary,
+    data: pipe,
+    nextAction: pipe.nextAction,
+    agentDirective: buildDirective('Ejecución Autónoma Adaptativa', lines, pipe.nextAction),
   };
 }
 
