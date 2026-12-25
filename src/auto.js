@@ -15,6 +15,8 @@ import { provisionSpecialists } from './specialists.js';
 import { withLock } from './fsutil.js';
 import { refreshCodebaseMap } from './lean.js';
 import { buildProjectProfile } from './adapt.js';
+import { introspectProject } from './introspect.js';
+import { deduceScenarios } from './scenarios.js';
 // Import por namespace: si el motor EGM todavia no expone egmPulse, el latido
 // sigue cargando (un named import roto seria un error de modulo en ESM).
 import * as egmEngine from './egm.js';
@@ -167,8 +169,12 @@ export function refreshProfileAndMap(projectDir, options = {}) {
   try {
     const profileFile = path.join(root, 'contextbase', 'profile.json');
     const mapFile = path.join(root, 'contextbase', 'codebase-map.txt');
+    const introFile = path.join(root, 'contextbase', 'introspect.json');
+    const scenFile = path.join(root, 'contextbase', 'scenarios', 'latest.json');
     const pAge = mtimeMs(profileFile);
     const mAge = mtimeMs(mapFile);
+    const iAge = mtimeMs(introFile);
+    const sAge = mtimeMs(scenFile);
     const now = Date.now();
     let updated = false;
     if (options.force || pAge === null || (now - pAge) > PROFILE_MAP_MAX_AGE_MS) {
@@ -178,6 +184,15 @@ export function refreshProfileAndMap(projectDir, options = {}) {
     if (options.force || mAge === null || (now - mAge) > PROFILE_MAP_MAX_AGE_MS) {
       const mapRes = refreshCodebaseMap(root);
       if (mapRes && mapRes.updated) updated = true;
+    }
+    let introspection = null;
+    if (options.force || iAge === null || (now - iAge) > PROFILE_MAP_MAX_AGE_MS) {
+      introspection = introspectProject(root, { persist: true, budgetMs: 350 });
+      updated = true;
+    }
+    if (options.force || sAge === null || (now - sAge) > PROFILE_MAP_MAX_AGE_MS) {
+      deduceScenarios(root, { persist: true, introspection });
+      updated = true;
     }
     return updated;
   } catch {

@@ -6,6 +6,9 @@ import { collectSpecialistsState } from './specialists.js';
 import { memoryContext } from './memory.js';
 import { getLeanMode, resolveEffectiveLeanMode, scanDebt } from './lean.js';
 import { listChanges } from './sdd.js';
+import { readCachedIntrospection } from './introspect.js';
+import { readCachedScenarios, formatScenariosForDigest } from './scenarios.js';
+import { getActiveBlueprint, formatBlueprintForDigest } from './blueprint.js';
 
 export const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.gemini/rules/contextbase.md', '.agents/rules/contextbase.md'];
 
@@ -198,6 +201,55 @@ function collectSddSummary(projectDir) {
   }
 }
 
+function collectIntrospectSummary(projectDir) {
+  try {
+    const r = readCachedIntrospection(projectDir);
+    if (!r) return null;
+    const s = r.surfaces || {};
+    return {
+      scale: r.scale || 'small',
+      totalFiles: Number(r.totalFiles) || 0,
+      scopeMode: (r.boundaries && r.boundaries.scopeMode) || 'full',
+      examinedCount: (r.boundaries && r.boundaries.examinedCount) || 0,
+      notExaminedCount: (r.boundaries && r.boundaries.notExaminedCount) || 0,
+      hotspots: Array.isArray(r.hotspots) ? r.hotspots.slice(0, 3).map((h) => h.file) : [],
+      surfacesCount: {
+        routes: Array.isArray(s.routes) ? s.routes.length : 0,
+        cliCommands: Array.isArray(s.cliCommands) ? s.cliCommands.length : 0,
+        schemas: Array.isArray(s.schemas) ? s.schemas.length : 0,
+        trustBoundaries: Array.isArray(s.trustBoundaries) ? s.trustBoundaries.length : 0,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function collectScenariosSummary(projectDir) {
+  try {
+    const r = readCachedScenarios(projectDir);
+    if (!r) return null;
+    return {
+      goal: r.goal || '',
+      surfaces: Array.isArray(r.surfaces) ? r.surfaces : [],
+      happyPaths: Array.isArray(r.happyPaths) ? r.happyPaths.slice(0, 2) : [],
+      unhappyPaths: Array.isArray(r.unhappyPaths) ? r.unhappyPaths.slice(0, 3) : [],
+      totalHappy: Array.isArray(r.happyPaths) ? r.happyPaths.length : 0,
+      totalUnhappy: Array.isArray(r.unhappyPaths) ? r.unhappyPaths.length : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function collectBlueprintSummary(projectDir) {
+  try {
+    return getActiveBlueprint(projectDir);
+  } catch {
+    return null;
+  }
+}
+
 export function collectState(projectDir) {
   const contextDir = path.join(projectDir, 'contextbase');
   const read = f => { try { return fs.readFileSync(path.join(contextDir, f), 'utf8'); } catch { return ''; } };
@@ -217,6 +269,9 @@ export function collectState(projectDir) {
     egm: collectEgmState(projectDir),
     specialists: (() => { try { return collectSpecialistsState(projectDir); } catch { return null; } })(),
     profile: collectProfileSummary(projectDir),
+    introspect: collectIntrospectSummary(projectDir),
+    scenarios: collectScenariosSummary(projectDir),
+    blueprint: collectBlueprintSummary(projectDir),
     lean: collectLeanSummary(projectDir),
     memory: collectMemorySummary(projectDir),
     sdd: collectSddSummary(projectDir),
@@ -250,9 +305,11 @@ export function buildDigest(state, ownVersion) {
   const lines = [];
   lines.push('# ContextBase :: ' + state.project);
   lines.push('Fecha: ' + date + ' | version CLI: ' + ownVersion + ' | Filosofia: "No es la IA, es quien controla a la IA"');
-  if (state.profile || state.lean) {
+  if (state.profile || state.lean || state.introspect) {
     const bits = [];
     if (state.profile && state.profile.ecosystems && state.profile.ecosystems.length) bits.push('Stack: ' + state.profile.ecosystems.join(','));
+    if (state.introspect && state.introspect.scale) bits.push('Escala: ' + state.introspect.scale);
+    else if (state.profile && state.profile.sizeTier) bits.push('Escala: ' + state.profile.sizeTier);
     if (state.profile && state.profile.packageManager) bits.push('PM: ' + state.profile.packageManager);
     if (state.profile && state.profile.testCommand) bits.push('Test: ' + state.profile.testCommand);
     if (state.lean) bits.push('Lean: ' + (state.lean.mode === 'auto' ? `auto->${state.lean.resolvedMode}` : state.lean.mode));
@@ -328,13 +385,37 @@ export function buildDigest(state, ownVersion) {
       lines.push(`- ${c.slug} (${c.complexity}) -> fase: ${c.currentPhase}`);
     }
   }
+  if (state.blueprint) {
+    const bpText = formatBlueprintForDigest(state.blueprint);
+    if (bpText) {
+      lines.push('');
+      lines.push('## Obra Activa (Fases Estrictas)');
+      lines.push(bpText);
+    }
+  }
+  if (state.introspect || state.scenarios) {
+    lines.push('');
+    lines.push('## Introspección y Escenarios (Happy + Unhappy)');
+    if (state.introspect) {
+      const hot = state.introspect.hotspots && state.introspect.hotspots.length
+        ? ` | Hotspots: ${state.introspect.hotspots.join(', ')}`
+        : '';
+      lines.push(`- Evidencia REA (${state.introspect.scale}, ${state.introspect.scopeMode}): ${state.introspect.examinedCount} inspeccionado(s), ${state.introspect.notExaminedCount} en notExamined${hot}`);
+    }
+    if (state.scenarios) {
+      const formatted = formatScenariosForDigest(state.scenarios);
+      if (formatted) lines.push(formatted);
+    }
+  }
   if (state.lean && state.lean.resolvedMode !== 'off') {
     lines.push('');
     lines.push('## Disciplina Lean');
     lines.push('- Escalera: 1.Existe? 2.Reutiliza 3.Stdlib 4.Nativo 5.Dep instalada 6.Una linea 7.Minimo con prueba. No recortar seguridad/errores/a11y.');
     if (state.lean.debtNoTrigger > 0) lines.push(`- Deuda: ${state.lean.debtNoTrigger} marcador(es) shortcut sin trigger (contextbase debt).`);
     if (state.codebaseMap) {
-      lines.push(state.codebaseMap.slice(0, 900));
+      const currentLen = lines.join('\n').length;
+      const mapBudget = Math.max(180, Math.min(700, 2600 - currentLen));
+      lines.push(state.codebaseMap.slice(0, mapBudget));
     }
   }
   lines.push('');

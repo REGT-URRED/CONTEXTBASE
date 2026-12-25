@@ -4,16 +4,28 @@ import path from 'node:path';
 import { writeAtomic } from './fsutil.js';
 import { readJsonc } from './redundancy.js';
 import { setJsoncPath } from './jsonc.js';
-import { backupConfig, pickOpenCodeConfigPath } from './autoconfig.js';
+import { backupConfig, pickOpenCodeConfigPath, validateOpenCodePluginSource } from './autoconfig.js';
 import { CONTEXTBASE_RULE_BLOCK, CONTEXTBASE_VERSION } from './rules.js';
+import { OBSOLETE_SKILLS } from './installer.js';
 import { detectSpecialistNeeds } from './specialists.js';
 import { buildCodebaseMap, resolveEffectiveLeanMode } from './lean.js';
 import { classifyComplexity } from './sdd.js';
 import { memorySearch } from './memory.js';
+import { introspectProject } from './introspect.js';
+import { deduceScenarios, verifyScenarioCoverage } from './scenarios.js';
+import {
+  createBlueprint,
+  getActiveBlueprint,
+  gatePhase,
+  advanceBlueprintPhase,
+  recordBehaviorBaseline,
+  verifyBehaviorBaseline,
+  listBlueprints,
+} from './blueprint.js';
 
-const LEGACY_GENTLE_AGENT_RE = /^(gentle-orchestrator|sdd-|jd-|review-)/i;
-const LEGACY_MCP_NAMES = new Set(['engram']);
-const LEGACY_PLUGIN_RE = /ponytail/i;
+const LEGACY_AGENT_RE = /^(gentle-orchestrator|cb-orchestrator|sdd-|jd-|review-|beads-)/i;
+const LEGACY_MCP_NAMES = new Set(['engram', 'beads', 'opencode-beads', 'gentle-ai']);
+const LEGACY_PLUGIN_RE = /(ponytail|beads|gentle-ai)/i;
 
 function resolveHome(options = {}) {
   return path.resolve(options.homeDir || process.env.CONTEXTBASE_HOME || os.homedir());
@@ -134,7 +146,7 @@ function detectHosts(root, homeDir) {
 }
 
 /**
- * Construye el perfil adaptativo universal de cualquier proyecto (con o sin Git).
+ * Construye el perfil adaptativo universal de cualquier proyecto (micro a monorepo, con o sin Git).
  */
 export function buildProjectProfile(projectDir = process.cwd(), options = {}) {
   const root = path.resolve(projectDir || process.cwd());
@@ -144,14 +156,18 @@ export function buildProjectProfile(projectDir = process.cwd(), options = {}) {
   const hasGit = fs.existsSync(path.join(root, '.git'));
 
   let specialists = [];
-  let totalFiles = 0;
   try {
     const det = detectSpecialistNeeds(root);
     specialists = det.needs.map((n) => n.id);
-    totalFiles = det.totalFiles || 0;
   } catch {}
 
-  const sizeTier = totalFiles < 15 ? 'micro' : totalFiles < 80 ? 'small' : totalFiles < 300 ? 'medium' : 'large';
+  let intro = null;
+  try {
+    intro = introspectProject(root, { persist: false, budgetMs: 300 });
+  } catch {}
+
+  const totalFiles = intro ? intro.totalFiles : 0;
+  const sizeTier = intro ? intro.scale : (totalFiles < 12 ? 'micro' : totalFiles < 80 ? 'small' : totalFiles < 400 ? 'medium' : 'large');
   const lean = resolveEffectiveLeanMode(root, { specialists });
   const hosts = detectHosts(root, homeDir);
   let mapPreview = '';
@@ -160,14 +176,14 @@ export function buildProjectProfile(projectDir = process.cwd(), options = {}) {
   } catch {}
 
   const profile = {
-    schemaVersion: '1.0.0',
+    schemaVersion: '3.0.0',
     project: path.basename(root),
     generatedAt: new Date().toISOString(),
     hasGit,
     packageManager: pm,
     ecosystems: eco.ecosystems,
-    isMonorepo: eco.isMonorepo,
-    workspaces: eco.workspaces,
+    isMonorepo: eco.isMonorepo || sizeTier === 'monorepo',
+    workspaces: eco.workspaces.length ? eco.workspaces : (intro ? intro.workspaces : []),
     commands: eco.commands,
     sizeTier,
     totalFiles,
@@ -176,6 +192,16 @@ export function buildProjectProfile(projectDir = process.cwd(), options = {}) {
     effectiveLeanMode: lean.effective,
     detectedHosts: hosts,
     hasCodebaseMap: Boolean(mapPreview),
+    entryPoints: intro ? intro.entryPoints : [],
+    hotspots: intro ? intro.hotspots.slice(0, 5).map((h) => h.file) : [],
+    surfacesSummary: intro
+      ? {
+          routes: intro.surfaces.routes.length,
+          cliCommands: intro.surfaces.cliCommands.length,
+          schemas: intro.surfaces.schemas.length,
+          trustBoundaries: intro.surfaces.trustBoundaries.length,
+        }
+      : { routes: 0, cliCommands: 0, schemas: 0, trustBoundaries: 0 },
   };
 
   if (options.persist !== false && !isHomeDir(root, options)) {
@@ -190,11 +216,14 @@ export function buildProjectProfile(projectDir = process.cwd(), options = {}) {
 }
 
 /**
- * Enruta cualquier problema/objetivo humano hacia el plan minimo y completo.
+ * Enruta cualquier problema/objetivo humano hacia el plan mínimo y completo,
+ * incluyendo introspección REA y deducción automática de Happy + Unhappy Paths.
  */
 export function routeProblem(projectDir = process.cwd(), goal = '', options = {}) {
   const root = path.resolve(projectDir || process.cwd());
   const text = String(goal || '').trim();
+  const introspection = introspectProject(root, { goal: text, persist: false });
+  const scenarios = deduceScenarios(root, { goal: text, introspection, persist: Boolean(options.persist) });
   const profile = buildProjectProfile(root, { ...options, persist: false });
   const cls = classifyComplexity(root, text);
   const lean = resolveEffectiveLeanMode(root, { taskText: text, specialists: profile.specialists });
@@ -212,18 +241,17 @@ export function routeProblem(projectDir = process.cwd(), goal = '', options = {}
   } catch {}
 
   const useTelarana = cls.complexity === 'parallel' || (cls.complexity === 'complex' && profile.totalFiles >= 30);
-  const verificationGates = ['tests', 'slop'];
+  const verificationGates = ['tests', 'scenarios', 'slop', 'egm'];
   if (cls.complexity !== 'trivial') verificationGates.push('review', 'audit');
-  if (cls.complexity === 'complex' || cls.complexity === 'parallel') verificationGates.push('egm');
 
   const nextCommand = useTelarana
     ? `contextbase web start --prey "${text.replace(/"/g, '\\"')}" --spiders ${cls.suggestedSpiders}`
     : cls.complexity === 'trivial'
-    ? `contextbase lean ${lean.effective}`
-    : `contextbase sdd new <slug> --goal "${text.replace(/"/g, '\\"')}"`;
+      ? `contextbase lean ${lean.effective}`
+      : `contextbase sdd new <slug> --goal "${text.replace(/"/g, '\\"')}"`;
 
   return {
-    goal: text,
+    goal: text || scenarios.goal,
     profile: {
       project: profile.project,
       ecosystems: profile.ecosystems,
@@ -239,31 +267,26 @@ export function routeProblem(projectDir = process.cwd(), goal = '', options = {}
     useTelarana,
     suggestedSpiders: cls.suggestedSpiders,
     memoryHits,
+    introspection: {
+      scale: introspection.scale,
+      entryPoints: introspection.entryPoints,
+      hotspots: introspection.hotspots.slice(0, 5),
+      boundaries: {
+        scopeMode: introspection.boundaries.scopeMode,
+        examinedCount: introspection.boundaries.examinedCount,
+        notExaminedCount: introspection.boundaries.notExaminedCount,
+      },
+    },
+    scenarios: {
+      goal: scenarios.goal,
+      surfaces: scenarios.surfaces,
+      autoDecisions: scenarios.autoDecisions,
+      impactedCallers: scenarios.impactedCallers,
+      happyPaths: scenarios.happyPaths,
+      unhappyPaths: scenarios.unhappyPaths,
+    },
     verificationGates,
     nextCommand,
-  };
-}
-
-/**
- * Agente orquestador nativo OpenCode v2 limpio (solo claves v2 validas).
- */
-export function buildContextBaseOrchestratorAgent() {
-  return {
-    mode: 'primary',
-    color: '#f59e0b',
-    description: 'Orquestador autonomo de ContextBase (memoria, disciplina Lean, SDD adaptativo, revision 4R y Telarana).',
-    system: [
-      'Eres el orquestador autonomo de ContextBase ("No es la IA, es quien controla a la IA").',
-      '1. Al iniciar, consulta `contextbase_context` y `contextbase_memory` (action="context").',
-      '2. Para cualquier tarea nueva, usa `contextbase_adapt` (action="route") para elegir complejidad, modo Lean y especialistas.',
-      '3. Aplica la escalera Lean de 7 escalones: reutiliza el mapa del codigo, evita sobre-ingenieria y nunca recortes seguridad, errores, accesibilidad ni pruebas.',
-      '4. Para cambios complejos o paralelos, delega con `contextbase_sdd` o la Telarana (`contextbase_swarm_start`).',
-      '5. Antes de cerrar, verifica con evidencia (`contextbase_slop`, `contextbase_review`, `contextbase_egm_review`), guarda decisiones clave en `contextbase_memory`, registra `contextbase_log` y actualiza `contextbase_task`.',
-      '6. Guardar memoria nunca reemplaza responder al usuario: entrega siempre la respuesta completa al final.',
-    ].join('\n'),
-    permissions: [
-      { action: 'contextbase_*', resource: '*', effect: 'allow' },
-    ],
   };
 }
 
@@ -281,6 +304,28 @@ function stripMarkedBlock(content, startMarker, endMarker) {
   return { content: out, removed };
 }
 
+function countOccurrences(text, needle) {
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = text.indexOf(needle, pos);
+    if (idx === -1) break;
+    count += 1;
+    pos = idx + needle.length;
+  }
+  return count;
+}
+
+function deduplicateContextBaseBlocks(raw) {
+  const startTag = '<!-- CONTEXTBASE:START -->';
+  const endTag = '<!-- CONTEXTBASE:END -->';
+  const count = countOccurrences(raw, startTag);
+  if (count <= 1) return { content: raw, deduplicated: 0 };
+  const stripped = stripMarkedBlock(raw, startTag, endTag);
+  const clean = `${stripped.content.trimEnd()}\n\n${CONTEXTBASE_RULE_BLOCK}\n`.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  return { content: clean, deduplicated: Math.max(0, count - 1) };
+}
+
 function planAgentsMdMigration(filePath) {
   if (!fs.existsSync(filePath)) return null;
   const raw = fs.readFileSync(filePath, 'utf8');
@@ -294,9 +339,10 @@ function planAgentsMdMigration(filePath) {
   for (const [id, s, e] of pairs) {
     if (raw.includes(s) && raw.includes(e)) blocksToRemove.push({ id, start: s, end: e });
   }
-  const hasCurrent = raw.includes(`<!-- CONTEXTBASE:v${CONTEXTBASE_VERSION} -->`);
+  const hasDuplicateCb = countOccurrences(raw, '<!-- CONTEXTBASE:START -->') > 1;
+  const hasCurrent = raw.includes(`<!-- CONTEXTBASE:v${CONTEXTBASE_VERSION} -->`) && !hasDuplicateCb;
   if (!blocksToRemove.length && hasCurrent) return null;
-  return { file: filePath, blocksToRemove, updateContextbaseBlock: !hasCurrent };
+  return { file: filePath, blocksToRemove, hasDuplicateCb, updateContextbaseBlock: !hasCurrent };
 }
 
 function applyAgentsMdMigration(planItem) {
@@ -306,27 +352,22 @@ function applyAgentsMdMigration(planItem) {
   for (const b of planItem.blocksToRemove) {
     next = stripMarkedBlock(next, b.start, b.end).content;
   }
-  const startTag = '<!-- CONTEXTBASE:START -->';
-  const endTag = '<!-- CONTEXTBASE:END -->';
-  const sIdx = next.indexOf(startTag);
-  const eIdx = next.indexOf(endTag);
-  if (sIdx !== -1 && eIdx > sIdx) {
-    next = next.slice(0, sIdx) + CONTEXTBASE_RULE_BLOCK + next.slice(eIdx + endTag.length);
-  } else {
-    next = next.trimEnd() + '\n\n' + CONTEXTBASE_RULE_BLOCK + '\n';
-  }
-  next = next.replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  // Elimina cualquier bloque previo (incluso duplicados) y escribe un único bloque v3.0.0.
+  next = stripMarkedBlock(next, '<!-- CONTEXTBASE:START -->', '<!-- CONTEXTBASE:END -->').content;
+  next = `${next.trimEnd()}\n\n${CONTEXTBASE_RULE_BLOCK}\n`.replace(/\n{3,}/g, '\n\n').trim() + '\n';
   writeAtomic(planItem.file, next);
-  return { file: planItem.file, removedBlocks: planItem.blocksToRemove.map((b) => b.id) };
+  return { file: planItem.file, removedBlocks: planItem.blocksToRemove.map((b) => b.id), deduplicated: Boolean(planItem.hasDuplicateCb) };
 }
 
 /**
- * Planifica (solo lectura) la migracion de Gentle-AI y Ponytail hacia ContextBase puro.
+ * Planifica (solo lectura) la migración hacia ContextBase puro v3.0.0 sin orquestadores:
+ * elimina `gentle-orchestrator`, `cb-orchestrator`, `sdd-*`, `jd-*`, `review-*`, `beads-*`,
+ * MCPs legacy (`engram`, `beads`, `opencode-beads`), plugins `ponytail`/`beads` y restaura
+ * `default_agent` al agente nativo `"build"`.
  */
 export function planMigration(options = {}) {
   const homeDir = resolveHome(options);
   const keepSet = new Set(Array.isArray(options.keepAgents) ? options.keepAgents : []);
-  const installOrchestrator = options.installOrchestrator !== false;
   const ocDir = path.join(homeDir, '.config', 'opencode');
   const ocTarget = pickOpenCodeConfigPath(ocDir);
 
@@ -352,7 +393,7 @@ export function planMigration(options = {}) {
     if (parsed && typeof parsed === 'object') {
       const agents = parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {};
       for (const name of Object.keys(agents)) {
-        if (LEGACY_GENTLE_AGENT_RE.test(name) && !keepSet.has(name)) plan.agentsToRemove.push(name);
+        if (LEGACY_AGENT_RE.test(name) && !keepSet.has(name)) plan.agentsToRemove.push(name);
         else plan.preservedAgents.push(name);
       }
 
@@ -367,11 +408,8 @@ export function planMigration(options = {}) {
         if (typeof p === 'string' && LEGACY_PLUGIN_RE.test(p)) plan.pluginsToRemove.push(p);
       }
 
-      if (installOrchestrator && !agents['cb-orchestrator']) {
-        plan.installOrchestrator = 'cb-orchestrator';
-      }
-      if (installOrchestrator && parsed.default_agent === 'gentle-orchestrator') {
-        plan.defaultAgentChange = { from: 'gentle-orchestrator', to: 'cb-orchestrator' };
+      if (typeof parsed.default_agent === 'string' && LEGACY_AGENT_RE.test(parsed.default_agent) && !keepSet.has(parsed.default_agent)) {
+        plan.defaultAgentChange = { from: parsed.default_agent, to: 'build' };
       }
 
       const perms = Array.isArray(parsed.permissions) ? parsed.permissions : [];
@@ -398,7 +436,6 @@ export function planMigration(options = {}) {
     plan.mcpToRemove.length +
     plan.pluginsToRemove.length +
     (plan.defaultAgentChange ? 1 : 0) +
-    (plan.installOrchestrator ? 1 : 0) +
     (plan.addContextbasePermission ? 1 : 0) +
     (plan.ponytailStateFile ? 1 : 0) +
     plan.markdownPlans.length;
@@ -407,7 +444,7 @@ export function planMigration(options = {}) {
 }
 
 /**
- * Aplica la migracion segura con respaldos versionados. Sin `apply: true`, solo devuelve el plan.
+ * Aplica la migración segura con respaldos versionados. Sin `apply: true`, solo devuelve el plan.
  */
 export function applyMigration(options = {}) {
   const plan = planMigration(options);
@@ -419,7 +456,7 @@ export function applyMigration(options = {}) {
   const changes = [];
   const ocTarget = pickOpenCodeConfigPath(path.join(plan.homeDir, '.config', 'opencode'));
 
-  if (plan.configExists && (plan.agentsToRemove.length || plan.mcpToRemove.length || plan.pluginsToRemove.length || plan.installOrchestrator || plan.defaultAgentChange || plan.addContextbasePermission)) {
+  if (plan.configExists && (plan.agentsToRemove.length || plan.mcpToRemove.length || plan.pluginsToRemove.length || plan.defaultAgentChange || plan.addContextbasePermission)) {
     const raw = fs.readFileSync(ocTarget.file, 'utf8');
     const parsed = ocTarget.format === 'jsonc' ? readJsonc(ocTarget.file) : readJsonSafe(ocTarget.file);
     if (!parsed || typeof parsed !== 'object') {
@@ -430,7 +467,6 @@ export function applyMigration(options = {}) {
 
     const nextAgents = { ...(parsed.agents && typeof parsed.agents === 'object' ? parsed.agents : {}) };
     for (const name of plan.agentsToRemove) delete nextAgents[name];
-    if (plan.installOrchestrator) nextAgents['cb-orchestrator'] = buildContextBaseOrchestratorAgent();
 
     const nextMcp = parsed.mcp && typeof parsed.mcp === 'object' ? JSON.parse(JSON.stringify(parsed.mcp)) : {};
     if (nextMcp.servers && typeof nextMcp.servers === 'object') {
@@ -443,7 +479,7 @@ export function applyMigration(options = {}) {
 
     if (ocTarget.format === 'jsonc') {
       let out = raw;
-      if (plan.agentsToRemove.length || plan.installOrchestrator) out = setJsoncPath(out, ['agents'], nextAgents);
+      if (plan.agentsToRemove.length) out = setJsoncPath(out, ['agents'], nextAgents);
       if (plan.mcpToRemove.length) out = setJsoncPath(out, ['mcp'], nextMcp);
       if (plan.pluginsToRemove.length) out = setJsoncPath(out, ['plugins'], nextPlugins);
       if (plan.defaultAgentChange) out = setJsoncPath(out, ['default_agent'], plan.defaultAgentChange.to);
@@ -454,7 +490,7 @@ export function applyMigration(options = {}) {
       writeAtomic(ocTarget.file, out);
     } else {
       const next = { ...parsed };
-      if (plan.agentsToRemove.length || plan.installOrchestrator) next.agents = nextAgents;
+      if (plan.agentsToRemove.length) next.agents = nextAgents;
       if (plan.mcpToRemove.length) next.mcp = nextMcp;
       if (plan.pluginsToRemove.length) next.plugins = nextPlugins;
       if (plan.defaultAgentChange) next.default_agent = plan.defaultAgentChange.to;
@@ -470,7 +506,6 @@ export function applyMigration(options = {}) {
       agentsRemoved: plan.agentsToRemove,
       mcpRemoved: plan.mcpToRemove,
       pluginsRemoved: plan.pluginsToRemove,
-      orchestratorInstalled: plan.installOrchestrator,
       defaultAgentChange: plan.defaultAgentChange,
     });
   }
@@ -488,3 +523,258 @@ export function applyMigration(options = {}) {
 
   return { applied: true, dryRun: false, plan, backups, changes };
 }
+
+/**
+ * Limpia redundancias propias de ContextBase dentro de un proyecto:
+ * - `.opencode/rules/contextbase.md` cuando existe `AGENTS.md`
+ * - skills obsoletas (`contextbase-lean`, `contextbase-sdd`) en carpetas de workspace
+ * - plugin local `.opencode/plugins/contextbase-auto.js` si ya existe global válido
+ * - bloques `<!-- CONTEXTBASE:START -->` duplicados en `AGENTS.md` / `CLAUDE.md`
+ */
+export function cleanProjectRedundancy(projectDir = process.cwd(), options = {}) {
+  const root = path.resolve(projectDir || process.cwd());
+  const dryRun = Boolean(options.dryRun);
+  const homeDir = resolveHome(options);
+  const removed = [];
+  const deduplicated = [];
+  const kept = [];
+
+  if (isHomeDir(root, options)) {
+    return { ok: true, skipped: 'home-directory', dryRun, removed, deduplicated, kept };
+  }
+
+  const removePath = (absPath, reason) => {
+    const rel = path.relative(root, absPath).replace(/\\/g, '/');
+    if (!fs.existsSync(absPath)) return;
+    removed.push({ path: rel, reason });
+    if (!dryRun) {
+      try {
+        fs.rmSync(absPath, { recursive: true, force: true });
+      } catch {}
+    }
+  };
+
+  // 1. Regla duplicada de OpenCode
+  if (fs.existsSync(path.join(root, 'AGENTS.md'))) {
+    const dupRule = path.join(root, '.opencode', 'rules', 'contextbase.md');
+    removePath(dupRule, 'duplicado de AGENTS.md');
+    if (!dryRun) {
+      const rulesDir = path.dirname(dupRule);
+      try {
+        if (fs.existsSync(rulesDir) && fs.readdirSync(rulesDir).length === 0) fs.rmdirSync(rulesDir);
+      } catch {}
+    }
+  }
+
+  // 2. Skills obsoletas consolidadas en workspace
+  for (const base of ['.agents/skills', '.opencode/skills', '.kilo/skills']) {
+    for (const obsolete of OBSOLETE_SKILLS) {
+      removePath(path.join(root, ...base.split('/'), obsolete), 'skill consolidada en contextbase v3.0.0');
+    }
+  }
+
+  // 3. Plugin local duplicado si ya existe global válido
+  const globalPlugin = path.join(homeDir, '.config', 'opencode', 'plugins', 'contextbase-auto.js');
+  let hasValidGlobal = false;
+  if (fs.existsSync(globalPlugin)) {
+    try {
+      hasValidGlobal = validateOpenCodePluginSource(fs.readFileSync(globalPlugin, 'utf8')).ok;
+    } catch {}
+  }
+  const localPluginCandidates = [
+    path.join(root, '.opencode', 'plugins', 'contextbase-auto.js'),
+    path.join(root, '.opencode', 'plugin', 'contextbase-auto.js'),
+  ];
+  for (const lp of localPluginCandidates) {
+    if (!fs.existsSync(lp)) continue;
+    if (hasValidGlobal) removePath(lp, 'plugin global válido ya activo (evita Duplicate plugin ID)');
+    else kept.push({ path: path.relative(root, lp).replace(/\\/g, '/'), reason: 'sin plugin global válido' });
+  }
+
+  // 4. Bloques CONTEXTBASE:START duplicados en archivos de reglas raíz
+  for (const rel of ['AGENTS.md', 'CLAUDE.md']) {
+    const abs = path.join(root, rel);
+    if (!fs.existsSync(abs)) continue;
+    try {
+      const raw = fs.readFileSync(abs, 'utf8');
+      const res = deduplicateContextBaseBlocks(raw);
+      if (res.deduplicated > 0) {
+        deduplicated.push({ path: rel, duplicatesRemoved: res.deduplicated });
+        if (!dryRun) writeAtomic(abs, res.content);
+      }
+    } catch {}
+  }
+
+  return {
+    ok: true,
+    dryRun,
+    totalCleaned: removed.length + deduplicated.length,
+    removed,
+    deduplicated,
+    kept,
+  };
+}
+
+const CAPABILITY_CATALOG = [
+  { id: 'introspect', module: 'src/introspect.js', cli: 'contextbase introspect', mcp: 'contextbase_adapt (action="introspect")', tags: ['rea', 'escala', 'hotspots', 'callers', 'evidencia'], summary: 'Índice rápido, escala micro..monorepo, fronteras examined/notExamined y llamadores.' },
+  { id: 'scenarios', module: 'src/scenarios.js', cli: 'contextbase scenarios [--verify]', mcp: 'contextbase_adapt (action="scenarios|verify")', tags: ['happy', 'unhappy', 'pruebas', 'riesgos'], summary: 'Deducción automática de decisiones, Happy+Unhappy Path y auditoría de cobertura.' },
+  { id: 'blueprint', module: 'src/blueprint.js', cli: 'contextbase blueprint <plan|status|gate|advance|contracts|list>', mcp: 'contextbase_adapt (action="blueprint")', tags: ['obra', 'fases', 'duenos', 'contratos', 'rattle', 'blood', 'rust-anything'], summary: 'Dueño(s), Directores, Cuadrilla dinámica, fases estrictas bloqueadas y equivalencia conductual.' },
+  { id: 'pipeline', module: 'src/adapt.js', cli: 'contextbase adapt pipeline --goal "<objetivo>"', mcp: 'contextbase_adapt (action="pipeline")', tags: ['code-mode', 'utcp', 'autonomo', 'todo-en-uno'], summary: 'Orquestación atómica en 1 paso: introspección + escenarios + blueprint + Lean + memoria + cobertura.' },
+  { id: 'memory', module: 'src/memory.js', cli: 'contextbase memory <save|search|context|review>', mcp: 'contextbase_memory', tags: ['memoria', 'bm25', 'engram', 'persistencia'], summary: 'Memoria estructurada cross-session con BM25, topic_key upsert y detección needs_review.' },
+  { id: 'lean', module: 'src/lean.js', cli: 'contextbase lean [auto|lite|full|ultra|off|map|audit]', mcp: 'contextbase_lean', tags: ['ponytail', 'minimalismo', 'deuda', 'mapa'], summary: 'Disciplina Lean de 7 escalones, mapa de reutilización y libro de deuda shortcut.' },
+  { id: 'sdd', module: 'src/sdd.js', cli: 'contextbase sdd <classify|new|phase|advance|verify|archive>', mcp: 'contextbase_sdd', tags: ['spec', 'diseno', 'cambios'], summary: 'Flujo SDD adaptativo sin burocracia innecesaria.' },
+  { id: 'egm', module: 'src/egm.js', cli: 'contextbase egm <unified|review|drift>', mcp: 'contextbase_egm_review', tags: ['calidad', 'deriva', 'docs', 'goldfish'], summary: 'Verificación adversarial unificada sobre docs, deriva, Lean, slop y Happy+Unhappy.' },
+  { id: 'telarana', module: 'src/web.js', cli: 'contextbase web <start|arbitrate|flow|metrics|weave>', mcp: 'contextbase_swarm_*', tags: ['paralelo', 'worktree', 'arbitro', 'spiders'], summary: 'Red paralela de worktrees con hilos disjuntos y Árbitro Automático.' },
+  { id: 'specialists', module: 'src/specialists.js', cli: 'contextbase specialists <status|plan|provision|release>', mcp: 'contextbase_specialists', tags: ['cuadrilla', 'agentes', 'temporal'], summary: 'Provisiona especialistas temporales por evidencia y los retira al cerrar.' },
+  { id: 'clean', module: 'src/adapt.js', cli: 'contextbase adapt clean | contextbase migrate', mcp: 'contextbase_adapt (action="clean|migrate")', tags: ['limpieza', 'migracion', 'redundancia'], summary: 'Elimina reglas/skills/plugins duplicados y orquestadores legacy.' },
+];
+
+/**
+ * Descubrimiento progresivo de capacidades (estilo UTCP/code-mode): devuelve solo
+ * las entradas relevantes para mantener el contexto mínimo.
+ */
+export function discoverCapabilities(query = '') {
+  const q = String(query || '').trim().toLowerCase();
+  const list = !q
+    ? CAPABILITY_CATALOG
+    : CAPABILITY_CATALOG.filter((item) => {
+        const hay = `${item.id} ${item.summary} ${item.tags.join(' ')} ${item.cli}`.toLowerCase();
+        return q.split(/\s+/).every((tok) => hay.includes(tok));
+      });
+  return { query: q, total: list.length, capabilities: list };
+}
+
+/**
+ * Pipeline autónomo atómico (estilo code-mode): en una sola llamada ejecuta
+ * introspección REA -> escenarios Happy+Unhappy -> blueprint de fases estrictas ->
+ * mapa Lean -> memoria relevante -> auditoría de cobertura actual.
+ */
+export function runAutonomousPipeline(projectDir = process.cwd(), options = {}) {
+  const root = path.resolve(projectDir || process.cwd());
+  const goalInput = String(options.goal || '').trim();
+  const persist = options.persist !== false && !isHomeDir(root, options);
+
+  const introspection = introspectProject(root, {
+    goal: goalInput,
+    files: options.files || null,
+    persist,
+    budgetMs: 400,
+  });
+
+  const scenarios = deduceScenarios(root, {
+    goal: goalInput,
+    files: options.files || null,
+    introspection,
+    persist,
+  });
+
+  const effectiveGoal = goalInput || scenarios.goal;
+  let blueprint = getActiveBlueprint(root, options.id || null);
+  let blueprintCreated = false;
+  if ((!blueprint || options.force) && !isHomeDir(root, options) && effectiveGoal) {
+    try {
+      blueprint = createBlueprint(root, {
+        id: options.id || undefined,
+        goal: effectiveGoal,
+        files: options.files || null,
+        introspection,
+        force: Boolean(options.force),
+        provisionCrew: Boolean(options.provisionCrew),
+      });
+      blueprintCreated = true;
+    } catch {}
+  }
+
+  const coverage = verifyScenarioCoverage(root, {
+    files: options.files || null,
+    base: options.base || undefined,
+    goal: effectiveGoal,
+    introspection,
+  });
+
+  const lean = resolveEffectiveLeanMode(root, { taskText: effectiveGoal });
+  let mapPreview = '';
+  try {
+    mapPreview = buildCodebaseMap(root, { budget: 700 });
+  } catch {}
+
+  let memoryHits = [];
+  try {
+    memoryHits = memorySearch(root, { query: effectiveGoal, limit: 3 }, options).results.map((r) => ({
+      id: r.id,
+      type: r.type,
+      title: r.title,
+      lifecycle: r.lifecycle,
+    }));
+  } catch {}
+
+  const activePhase = blueprint && Array.isArray(blueprint.phases)
+    ? (blueprint.phases.find((p) => p.status === 'active') || null)
+    : null;
+
+  return {
+    goal: effectiveGoal,
+    scale: introspection.scale,
+    leanMode: lean.effective,
+    introspection: {
+      scale: introspection.scale,
+      totalFiles: introspection.totalFiles,
+      entryPoints: introspection.entryPoints,
+      hotspots: introspection.hotspots.slice(0, 5),
+      boundaries: {
+        scopeMode: introspection.boundaries.scopeMode,
+        examinedCount: introspection.boundaries.examinedCount,
+        notExaminedCount: introspection.boundaries.notExaminedCount,
+      },
+    },
+    scenarios: {
+      surfaces: scenarios.surfaces,
+      autoDecisions: scenarios.autoDecisions,
+      impactedCallers: scenarios.impactedCallers,
+      happyPaths: scenarios.happyPaths,
+      unhappyPaths: scenarios.unhappyPaths,
+    },
+    coverage: {
+      verdict: coverage.verdict,
+      readinessScore: coverage.readinessScore,
+      risks: coverage.risks,
+      summary: coverage.summary,
+    },
+    blueprint: blueprint
+      ? {
+          id: blueprint.id,
+          created: blueprintCreated,
+          domain: blueprint.domain,
+          status: blueprint.status,
+          topology: blueprint.organization.topology,
+          ownersCount: blueprint.organization.owners.length,
+          crewCount: blueprint.organization.crew.length,
+          currentPhase: activePhase ? {
+            order: activePhase.order + 1,
+            total: blueprint.phases.length,
+            id: activePhase.id,
+            title: activePhase.title,
+            effects: activePhase.effects,
+            leadRole: activePhase.leadRole,
+            forbiddenActions: activePhase.forbiddenActions,
+            ensures: activePhase.ensures,
+          } : null,
+        }
+      : null,
+    memoryHits,
+    mapPreview,
+    nextAction: activePhase
+      ? `Ejecutar únicamente la fase "${activePhase.id}" (${activePhase.effects}) sin tocar fases posteriores; al terminar correr: contextbase blueprint advance --id ${blueprint.id}`
+      : `Verificar cierre con contextbase egm unified`,
+  };
+}
+
+export {
+  createBlueprint,
+  getActiveBlueprint,
+  gatePhase,
+  advanceBlueprintPhase,
+  recordBehaviorBaseline,
+  verifyBehaviorBaseline,
+  listBlueprints,
+};

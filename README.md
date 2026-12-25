@@ -1,8 +1,6 @@
 # ContextBase
 
-Memoria técnica persistente, Red de Agentes en Telaraña (`web` / `telarana` / `swarm`), Árbitro Automático (`PASS` / `REFIX` / `RERUN` / `FAIL`) y Economía de Tokens 100% automática para proyectos trabajados con agentes de código (OpenCode, Kilo Code, Claude Code, Cursor, Windsurf, Antigravity).
-
-`Zero dependencies` · `Node.js ESM` · `Windows / Linux / macOS` · `MIT`
+Suite autónoma, sin orquestadores externos y sin dependencias (`Zero dependencies` · `Node.js ESM` · `Windows / Linux / macOS` · `MIT`) para proyectos trabajados con agentes de código (OpenCode, Antigravity, Kilo Code, Claude Code, Cursor, Windsurf, Pi, Hermes).
 
 > **Filosofía Central:** *"No es la IA, es quien controla a la IA"*
 
@@ -10,198 +8,135 @@ Memoria técnica persistente, Red de Agentes en Telaraña (`web` / `telarana` / 
 
 ## El problema
 
-Cada sesión con un agente empieza en blanco: no recuerda decisiones, pendientes, deuda técnica ni qué se rompió la última vez. Además, cuando se despliegan múltiples agentes en paralelo sin aislamiento ni arbitraje, se pisan los mismos archivos, disparan el consumo de tokens y las herramientas pasivas fallan si el usuario olvida invocarlas manualmente.
+Las sesiones con agentes empiezan sin memoria, repiten trabajo, saltan de la base al cierre sin verificar escenarios de error y dependen de orquestadores o plugins superpuestos (`gentle-ai`, `engram`, `beads`, `ponytail`) que duplican reglas y rompen el arranque del host.
 
-## La solución autónoma y en Telaraña
+## La solución en v3.0.0: autónoma, automática y autoconstruible
 
-ContextBase opera de extremo a extremo sin requerir invocación manual durante el uso en OpenCode, Kilo Code, Claude Code, Cursor y Windsurf:
+ContextBase opera sobre el agente nativo (`build`/`plan` en OpenCode, Antigravity, Kilo Code, Claude Code y otros hosts) sin orquestadores externos y sin exigir invocación manual:
 
-1. **Autoconfiguración y Auto-Reparación (`postinstall` / `autoEnsure` / `contextbase auto`):** Registra el servidor MCP `contextbase`, preaprueba los permisos (`"contextbase_*": "allow"`), registra `"plugin"` en `opencode.json` y `kilo.json`, e instala los plugins de ciclo de vida en `.opencode/plugins/`, `.opencode/plugin/`, `.kilo/plugins/`, `.kilo/plugin/` y `.kilocode/`. Si el proyecto cambia de carpeta o máquina, el plugin resuelve dinámicamente el binario de `contextbase` y `autoEnsure` repara cualquier ruta rota al instante.
-2. **Inyección automática al abrir sesión:** El plugin nativo (`contextbase-auto.js`), el hook `SessionStart` y la respuesta `initialize` del servidor MCP inicializan `contextbase/` si aún no existe e inyectan el digest compacto del proyecto directamente en el prompt del sistema antes del primer turno. Si la terminal se abre dentro del worktree de una Araña (`.worktrees/swarm-*`), inyecta automáticamente su hilo asignado, sus 3 subagentes secuenciales y las órdenes de corrección (`refix.md`).
-3. **Sincronización y Arbitraje automático tras cada edición y al cerrar turno:** El observador en tiempo real (`watcher.js`) y los hooks `tool.execute.before`, `tool.execute.after`, `session.idle` y `Stop` protegen el aislamiento de cada hilo, actualizan `fundamentos.md`, registran el cambio en `changelog.md`, sincronizan `TODO`/`FIXME` en `tasklist.md`, auto-completan `result.md` y `status.json` en worktrees de Arañas y disparan el **Árbitro Automático**.
+1. **Autoconfiguración y un solo punto de verdad (`postinstall` / `autoEnsure` / `contextbase auto`):** registra el servidor MCP `contextbase` (31 tools, 14 resources, 3 prompts), permisos `contextbase_*` y el plugin `contextbase-auto.js` (`{ id, server, setup }`, sin `effect`). Poda automáticamente copias duplicadas y skills obsoletas (`contextbase-lean`, `contextbase-sdd`).
+2. **Introspección REA acotada por evidencia (`src/introspect.js`):** índice rápido en una sola pasada (caché de 30 s) que clasifica la escala (`micro`, `small`, `medium`, `large`, `monorepo`), detecta puntos de entrada, superficies (`routes`, `cliCommands`, `schemas`, `trustBoundaries`), hotspots y llamadores (`callersOf`), declarando `examined` y `notExamined` para no asumir código no leído.
+3. **Deducción automática de Happy + Unhappy Path (`src/scenarios.js`):** infiere decisiones técnicas, escenarios positivos y escenarios negativos (inputs inválidos, rutas ausentes, traversal, fallos IO/red/timeout, seguridad) y audita riesgos en código y pruebas (`READY`, `NEEDS_UNHAPPY_COVERAGE`, `FIX_RISKS`).
+4. **Obra jerárquica multi-dueños por fases estrictas (`src/blueprint.js`):** para proyectos nuevos o multi-módulo, organiza **Dueño(s)** con fronteras de propiedad disjuntas (`ownershipBoundary`), **Directores** (`arquitecto`, `ingeniero`, `guardian-calidad`) y **cuadrilla dinámica** contratada solo según la necesidad. Bloquea saltos de fase con `CB_PHASE_ORDER`:
+   - `micro` puntual: `terreno -> construccion -> verificacion-acabados`.
+   - `small` estándar: `terreno -> planos -> cimientos -> estructura-instalaciones -> acabados`.
+   - `medium`/`large`/`monorepo`/greenfield: `terreno -> planos -> cimientos -> estructura -> instalaciones -> acabados`.
+5. **Contratos formales y equivalencia conductual (`src/blueprint.js`):** registra contratos `requires`/`ensures`/`invariants` y casos verificables en `contextbase/blueprints/<id>/contracts.json` (`shell: false`, sin fuga de secretos) para verificar compatibilidad en migraciones y refactors.
+6. **Pipeline atómico (`src/adapt.js`):** `contextbase adapt pipeline` (estilo `code-mode`) ejecuta en un paso introspección REA, escenarios Happy+Unhappy, plano de obra activo, mapa Lean, memoria relevante y auditoría de cobertura.
+7. **Verificación local sin GitHub Actions (`scripts/release-github.mjs`):** el proyecto no usa workflows de GitHub Actions; toda la puerta de calidad (`npm test`, `verify --rounds 2`, `slop`, `egm unified`, `egm drift`, `guard --check`, `doctor`) corre en local.
 
 ---
 
-## Arquitectura de la Telaraña y Control Automático (`src/web.js` + `src/swarm.js`)
-
-| Elemento | Cómo funciona en ContextBase v2.0.0 |
-| :--- | :--- |
-| **1. La Presa (`--prey` / `--task`)** | Escribes tu objetivo en lenguaje humano desde la Zona de Flujo (`contextbase web start --prey "..." --spiders 3`) y `decomposePrey` lo divide automáticamente en segmentos y reparte los archivos del proyecto en hilos disjuntos (`assignedFiles`) para evitar que dos agentes toquen el mismo archivo. |
-| **2. Las Arañas e Hilos Aislados (`worktrees`)** | Cada terminal abre una Araña (`OpenCode` o `Kilo Code`) en su propio `.worktrees/swarm-<run>-w<i>` y rama `swarm/<run>/w<i>`, con una copia de `contextbase/` pre-hidratada (`hydrateWorktreeMemory`) y plugins activos para que ya tenga la memoria del proyecto sin re-escanear desde cero. |
-| **3. Subagentes Secuenciales por Terminal (`subagents.json`)** | Cada Araña recibe en `task.md` y `subagents.json` una cadena estricta de 3 subagentes secuenciales con presupuesto acotado de tokens (sin subagentes anidados recursivos): **1. Explorador de Hilo** (lee solo `contextbase/` y sus archivos asignados) → **2. Constructor Focalizado** (implementa el cambio en su worktree) → **3. Verificador y Árbitro Local** (valida pruebas, pasa `antislop` y escribe `result.md` y `status.json`). |
-| **4. Economía de Tokens (Modelos Básicos → Avanzados)** | `calculateTokenEconomy` mide los tokens del repositorio completo frente al micro-contexto entregado a cada hilo, logrando ahorros típicos del **70% al 95% de tokens** para que modelos básicos o económicos operen con precisión de modelos sofisticados sin saturar su ventana de contexto. |
-| **5. Árbitro Automático (`arbitrate` / `judge`)** | `contextbase web arbitrate` (o vía MCP con `arbitrate: true`) evalúa cada Araña sobre 100 puntos (contrato `result.md`, `status.json`, `0` hallazgos en `slop`, aislamiento de hilo y `git merge-tree` limpio) y ejecuta la acción sin intervención manual: **PASS** (pasa/bien), **REFIX** (escribe `refix.md` con los defectos exactos y re-inyecta la orden a la Araña), **RERUN** (relanza Arañas en `stale` o bloqueadas) o **FAIL** (corta bucles tras 2 intentos y escala al humano). |
-| **6. Zona Final del Programador (`flow.md` y `metrics.json`)** | Todo queda organizado dentro de `contextbase/web/<run>/` (y sincronizado en `contextbase/swarm/<run>/`) con el reporte `flow.md`, el estado de flujo (`EN_ZONA`, `AUTOCORRIGIENDO` o `ATENCION_HUMANA`), los veredictos por hilo y el ahorro de tokens. |
-
-### Comandos principales para operar desde tu Zona de Flujo
-
-- **Lanzar la Telaraña sobre la Presa:** `contextbase web start --prey "tu objetivo en texto humano" --spiders 3` (también acepta `contextbase telarana` o `contextbase swarm`).
-- **Ejecutar el Árbitro Automático y autocorrección (`PASS` / `REFIX` / `RERUN` / `FAIL`):** `contextbase web arbitrate`
-- **Consultar el tablero de la Zona de Flujo y ahorro de tokens:** `contextbase web flow` (o `contextbase web metrics --json`).
-- **Verificar e integrar hilos sin romper la telaraña:** `contextbase web weave [--merge]`
-- **Reunir resultados y cerrar sesiones:** `contextbase web collect` y `contextbase web stop`.
-- **Identificar y gestionar terminales de agente abiertas para este proyecto:** `contextbase terminals` (list), `contextbase terminals close <pid...|all> [--yes] [--force]` (dry-run por defecto; nunca cierra el árbol propio) y `contextbase terminals send <pid> --message "..."` (opencode y kilo, contrato nativo `run --session`).
-- **Autogestión:** ContextBase cierra solo las terminales de sus propias Arañas cuando el trabajo terminó (`contextbase terminals auto`, y automático en cada hook y en `web collect`) y gestiona el SDK de Strands por sí solo (`contextbase strands sdk --status|--install`; instalación automática en segundo plano al preparar el contexto).
-
-## Plataforma unificada v2.0.0 (reemplazo nativo de Gentle-AI y Ponytail)
-
-ContextBase integra en Node.js ESM sin dependencias externas todo el ciclo de memoria, disciplina minimalista, especificación adaptativa, revisión adversarial y migración segura:
+## Capacidades integradas (sin redundancias)
 
 | Capacidad | Módulo | Comandos CLI | Tool MCP |
 | :--- | :--- | :--- | :--- |
-| Memoria estructurada cross-session (BM25, `topic_key`, obsolescencia `needs_review`) | `src/memory.js` | `contextbase memory save\|search\|context\|get\|update\|review\|summary\|stats` | `contextbase_memory` |
-| Disciplina Lean de 7 escalones, modos `auto\|lite\|full\|ultra\|off`, mapa multi-lenguaje, deuda `shortcut:` y auditoría estática | `src/lean.js` | `contextbase lean [status\|auto\|lite\|full\|ultra\|off\|map\|audit]` y `contextbase debt` | `contextbase_lean` |
-| SDD adaptativo por complejidad (`trivial\|standard\|complex\|parallel`) | `src/sdd.js` | `contextbase sdd classify\|new\|status\|phase\|advance\|verify\|archive\|list` | `contextbase_sdd` |
-| Perfil automático, enrutamiento de tareas y migración reversible | `src/adapt.js` | `contextbase adapt profile\|route` y `contextbase migrate [--dry-run\|--apply]` | `contextbase_adapt` |
-| Revisión thermos, 4R, Judgment-Day, Refuter y corrección quirúrgica | `src/review.js` | `contextbase review --mode=thermos\|4r\|judgment\|refute\|fix` | `contextbase_review` |
+| Obra jerárquica, multi-dueños, fases estrictas y contratos conductuales | `src/blueprint.js` | `contextbase blueprint <plan, status, gate, advance, contracts, list>` (alias `obra`) | `contextbase_adapt` (`blueprint`) |
+| Pipeline atómico y descubrimiento progresivo | `src/adapt.js` | `contextbase adapt <pipeline, capabilities, profile, route, clean>` | `contextbase_adapt` (`pipeline`, `capabilities`) |
+| Introspección REA y escala | `src/introspect.js` | `contextbase introspect [--goal "..."] [--callers <ref>]` | `contextbase_adapt` (`introspect`) |
+| Deducción Happy + Unhappy Path y auditoría de cobertura | `src/scenarios.js` | `contextbase scenarios [--goal "..."] [--verify]` | `contextbase_adapt` (`scenarios`, `verify`) |
+| Memoria estructurada cross-session (BM25, `topic_key`, `needs_review`) | `src/memory.js` | `contextbase memory <save, search, context, get, update, review, summary, stats>` | `contextbase_memory` |
+| Disciplina Lean de 7 escalones, mapa multi-lenguaje y deuda `shortcut:` | `src/lean.js` | `contextbase lean [status, auto, lite, full, ultra, off, map, audit]` y `contextbase debt` | `contextbase_lean` |
+| SDD adaptativo (`trivial, standard, complex, parallel`) | `src/sdd.js` | `contextbase sdd <classify, new, status, phase, advance, verify, archive, list>` | `contextbase_sdd` |
+| EGM unificado (docs + deriva + Lean + slop + Happy/Unhappy) | `src/egm.js` | `contextbase egm <unified, review, drift, personas, standards, skills>` | `contextbase_egm_review` |
+| Revisión thermos, 4R, Judgment-Day, Refuter y fix | `src/review.js` | `contextbase review --mode=thermos,4r,judgment,refute,fix` | `contextbase_review` |
+| Red paralela en Telaraña con Árbitro Automático | `src/web.js`, `src/swarm.js` | `contextbase web <start, arbitrate, flow, metrics, weave, collect, stop>` | `contextbase_swarm_*` |
+| Cuadrilla temporal de especialistas por evidencia | `src/specialists.js` | `contextbase specialists <status, plan, provision, release>` | `contextbase_specialists` |
+| Migración limpia sin orquestadores | `src/adapt.js` | `contextbase migrate [--dry-run, --apply]` | `contextbase_adapt` (`migrate`) |
 
-El servidor MCP expone **31 tools**, **13 resources** y **3 prompts**, y el plugin de OpenCode v2 (`contextbase-auto.js`) mantiene el contrato `{ id, server, setup }` sin `effect`, añade hook de `compaction`, guardia de rutas sensibles (`.env`, `*.key`, `*.pem`, `.ssh`, `credentials.json`, `secrets/`) y los comandos `/cb`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`.
+El servidor MCP mantiene **31 tools**, **14 resources** y **3 prompts**. Las skills instaladas se consolidan en **2** (`contextbase` y `contextbase-egm`).
 
-Skills instaladas en todos los hogares globales: `contextbase`, `contextbase-egm`, `contextbase-lean` y `contextbase-sdd`.
-
-## Cuadrilla Temporal de Especialistas (`src/specialists.js`)
-
-ContextBase detecta la necesidad real del proyecto (dependencias, manifiestos y archivos; nunca supuestos) y provisiona solo los perfiles especialistas que esa construcción requiere, de forma temporal y acotada al proyecto:
-
-| Necesidad detectada | Especialista temporal |
-| :--- | :--- |
-| React, Vue, Svelte, Angular, Next, Vite, Tailwind o componentes `.tsx/.jsx/.vue/.svelte` | `frontend` |
-| Express, Fastify, NestJS, FastAPI, Flask, Django, Go/Rust/Java/PHP/Ruby de servidor o rutas API | `backend` |
-| Varios manifiestos de servicio, `docker-compose` con 2+ servicios, manifiestos k8s o mensajería | `microservices` |
-| ORM/driver de base de datos, migraciones, `.sql`, `schema.prisma` | `database` |
-| Dockerfile, compose, CI/CD, Terraform, k8s, Helm, Nginx o configuración de despliegue | `devops` |
-| Framework o archivos de prueba detectados | `testing` |
-| React Native, Expo, Flutter, Android, iOS o archivos moviles | `mobile` |
-| Notebooks, pandas/torch/tensorflow, dbt o pipelines de datos | `data` |
-| `bin` en `package.json`, librerias CLI o carpeta `bin/`/`cmd/` | `cli` |
-
-- **Automático por latido (`autoEnsure` / `init` / `web start`):** la cuadrilla se provisiona sola cuando hay evidencia. Un proyecto backend puro de microservicios no recibe `frontend`; un proyecto frontend no recibe `microservices`.
-- **Artefactos efímeros dentro del proyecto:** `contextbase/specialists/<rol>.md` (brief con alcance, checklist y evidencia), `contextbase/specialists/plan.md` (planificación y política de vida útil) y `contextbase/specialists/active.json` (manifiesto con hashes). Nunca se escribe configuración global.
-- **Proyección multi-host:** si el proyecto tiene OpenCode, Kilo Code o Claude Code, cada rol activo se materializa como subagente nativo en `.opencode/agents/cb-<rol>.md` (`mode: subagent`), `.kilo/agents/cb-<rol>.md` (`mode: subagent`) o `.claude/agents/cb-<rol>.md` (`name`/`description`). OpenCode y Kilo fueron verificados contra sus binarios locales; Claude Code sigue su contrato documentado de subagentes. Cualquier otro host (Cursor, Windsurf, Codex, Gemini, Cline, Continue, Aider, Copilot, Goose, Amp, Pi, Hermes, etc.) consume los briefs canónicos vía el digest inyectado por plugin/MCP/hooks, la Skill y `subagents.json` en la Telaraña.
-- **Inyección en la Telaraña:** `startWeb`/`startSwarm` selecciona por hilo los especialistas relevantes para sus `assignedFiles`, los agrega a `subagents.json` (`specialists`, `specialistProfiles` y `specialistDirectives` en el Constructor Focalizado) y los hidrata en cada worktree.
-- **Retiro automático y final:** si la necesidad desaparece, el siguiente latido retira el rol (`released`). Al cerrar la construcción, `contextbase specialists release` retira la cuadrilla completa y registra la supresión para que el latido no la re-contrate mientras la necesidad no cambie. Si se elimina la carpeta del proyecto, la cuadrilla y sus agentes desaparecen con ella.
-- **Nunca pisa archivos del usuario:** solo escribe y borra archivos con marca de ContextBase; un archivo homónimo ajeno se reporta como conflicto.
-- **Comandos:** `contextbase specialists status|plan|provision|release [--role <rol>] [--json]` y tool MCP `contextbase_specialists`.
+El plugin de OpenCode v2 (`contextbase-auto.js`) expone los comandos `/cb`, `/cb-build`, `/cb-scenarios`, `/cb-lean`, `/cb-memory`, `/cb-sdd`, `/cb-review`, `/cb-audit`, `/cb-debt`, `/cb-web` y `/cb-doctor`, además de guardia de secretos y hook de `compaction`.
 
 ---
 
-## Instalación
+## Telaraña y Cuadrilla Temporal (`src/web.js`, `src/swarm.js`, `src/specialists.js`)
+
+- **La Presa (`--prey` / `--task`):** `contextbase web start --prey "objetivo" --spiders 3` divide el trabajo en hilos disjuntos (`assignedFiles`) y worktrees `.worktrees/swarm-<run>-w<i>`.
+- **Subagentes secuenciales (`subagents.json`):** Explorador de Hilo, Constructor Focalizado y Verificador Local.
+- **Árbitro Automático (`contextbase web arbitrate`):** evalúa cada Araña sobre 100 puntos (`PASS`, `REFIX`, `RERUN`, `FAIL`) y escribe `flow.md` y `metrics.json`.
+- **Especialistas temporales:** se detectan por manifiestos, dependencias y archivos (no por prosa); se proyectan en `.opencode/agents/cb-<rol>.md`, `.kilo/agents/cb-<rol>.md` o `.claude/agents/cb-<rol>.md` y se retiran con `contextbase specialists release`.
+- **Terminales y autogestión:** `contextbase terminals list|close|auto|send` gestiona sesiones propias (`opencode run --session` y `kilo run --session`) con protección del proceso actual.
+
+---
+
+## Instalación y Migración
 
 ```bash
-# global, desde el release de GitHub (autoconfigura el entorno global en postinstall)
+# Instalación global desde el release de GitHub (autoconfigura el entorno global)
 npm install -g https://github.com/REGT-URRED/CONTEXTBASE/releases/latest/download/contextbase.tgz
 
-# o desde el codigo
+# O desde el código fuente
 git clone https://github.com/REGT-URRED/CONTEXTBASE.git
 cd CONTEXTBASE && npm link && contextbase auto --global
 ```
 
-Verificar:
+Verificación y migración sin orquestadores (sin alterar configuraciones del usuario en modo `--dry-run`):
 
 ```bash
 contextbase --version
-contextbase status
+contextbase doctor
+contextbase migrate --dry-run
+contextbase adapt clean
 ```
 
 ---
 
 ## Compatibilidad Automática
 
-| Entorno | Mecanismo Automático |
+| Entorno | Integración |
 | :--- | :--- |
-| **OpenCode** | `opencode.json` (MCP + `plugin` + `permission: allow`) + `.opencode/plugins/contextbase-auto.js` + `.opencode/plugin/contextbase-auto.js` + `AGENTS.md` + Skill |
-| **Kilo Code** | `kilo.json` (MCP + `plugin` + `permission: allow`) + `.kilo/plugins/contextbase-auto.js` + `.kilo/plugin/contextbase-auto.js` + `.kilo/rules/contextbase.md` + `.kilocode/mcp.json` |
-| **Claude Code** | `.mcp.json` + `.claude/settings.json` (`SessionStart`, `PostToolUse`, `Stop`) + `CLAUDE.md` + Skill |
-| **Cursor** | `.cursor/mcp.json` + `.cursor/rules/contextbase.mdc` (`alwaysApply: true`) + `.cursorrules` |
-| **Windsurf** | `.windsurf/mcp.json` + `.windsurfrules` |
-| **Antigravity / Gemini CLI** | `AGENTS.md` + `.gemini/rules/contextbase.md` + Skill global |
+| **OpenCode** | `opencode.json` (MCP + `permissions`) + plugin global `contextbase-auto.js` (`{ id, server, setup }`) + `AGENTS.md` (sin `.opencode/rules/contextbase.md` duplicado) + 2 skills |
+| **Antigravity / Gemini CLI** | `AGENTS.md` + `.gemini/rules/contextbase.md` + hooks `--antigravity` + 2 skills globales |
+| **Kilo Code** | `kilo.json` + `.kilo/rules/contextbase.md` + `.kilocode/mcp.json` + 2 skills |
+| **Claude Code** | `.mcp.json` + `.claude/settings.json` (`SessionStart`, `UserPromptSubmit`, `PreCompact`, `PostToolUse`, `Stop`) + `CLAUDE.md` |
+| **Cursor / Windsurf** | `.cursor/mcp.json`, `.cursor/rules/contextbase.mdc`, `.cursorrules`, `.windsurf/mcp.json`, `.windsurfrules` |
+| **Pi / Hermes** | Extensión MCP y compactación en `~/.pi` y `~/.hermes` cuando existen |
 
-Las trampas concretas que ya rompieron el host (contrato del plugin, esquema v1/v2, doble instalación, instalación global verificable) están documentadas en [`docs/COMPATIBILIDAD-OPENCODE.md`](docs/COMPATIBILIDAD-OPENCODE.md) y se comprueban con `contextbase doctor`.
+Detalles de compatibilidad y solución de conflictos en [`docs/COMPATIBILIDAD-OPENCODE.md`](docs/COMPATIBILIDAD-OPENCODE.md) y [`docs/FUNCIONAMIENTO.md`](docs/FUNCIONAMIENTO.md).
 
 ---
 
-## Modelo EGM (Elephant-Goldfish) - revision adversarial determinista
+## Sandbox y Puerta de Calidad Local (sin Actions)
 
-Revision adversarial con 10 personas y 5 estandares: cada persona busca un defecto distinto y el resultado
-se sintetiza en un veredicto unico. Sin modelos, sin red: reglas deterministas y reproducibles.
+- **Sandbox de contingencia:** `contextbase sandbox run|list|apply|rm` y `--sandbox` en `auto`/`init`.
+- **Verificación local antes de publicar (`npm run release:github`):**
+  1. `npm test` (323 pruebas con `node:test`).
+  2. `contextbase verify --rounds 2` (matriz probabilística Happy/Unhappy del Árbitro).
+  3. `contextbase slop` (puerta anti-slop sobre el diff).
+  4. `contextbase egm unified --target contextbase/fundamentos.md` y `contextbase egm drift --docs docs`.
+  5. `contextbase guard --check` y `contextbase doctor`.
 
-| Comando | Que hace |
-| :--- | :--- |
-| `contextbase egm review [archivo]` | Revisa un documento (o el proyecto) y emite `PASS`, `REFIX`, `RERUN` o `FAIL` |
-| `contextbase egm drift --docs docs` | Detecta drift entre la documentacion y el codigo (`missing_feature`, `incomplete_model`, `logic_shortcut`, `architectural_divergence`) |
-| `contextbase egm personas` | Catalogo de las 10 personas y su criterio de aprobado |
-| `contextbase egm standards` | Catalogo de los 5 estandares y sus reglas |
-| `contextbase egm skills` | Catalogo de las 7 skills del modelo |
-
-Opciones: `--target <archivo>`, `--base <ref>` (compara contra una referencia git real), `--docs <dir>`,
-`--json` (salida estructurada) y `--max-rounds <n>` (convergencia por rondas limpias).
-
-**Vivo, no manual.** El modelo corre solo: el heartbeat de ContextBase (`contextbase auto`) ejecuta un
-pulso que revisa el documento vivo del proyecto y la deriva documentacion-codigo, y deja el veredicto en
-`contextbase/egm/verdict.json`. Ese veredicto aparece en el digest que el agente lee al iniciar sesion, con la
-accion concreta a ejecutar. La skill `contextbase-egm` (instalada globalmente en todos los agentes) ensena el
-bucle completo: revisar -> corregir blocker/major -> volver a revisar -> `PASS`.
-
----
-
-## Sandbox - plan de contingencia
-
-Toda operacion experimental o delicada puede ejecutarse sobre una **copia aislada** del proyecto: si el
-experimento falla, el proyecto real no se toco. El resultado se inspecciona y solo entonces se promueve.
-
-| Comando | Que hace |
-| :--- | :--- |
-| `contextbase sandbox run <cmd> [args]` | Ejecuta un comando dentro del sandbox y lista los archivos que cambian |
-| `contextbase sandbox list` | Lista los sandboxes existentes |
-| `contextbase sandbox apply <id>` | Promueve al proyecto real los cambios del sandbox |
-| `contextbase sandbox rm <id>` | Descarta el sandbox |
-
-Los comandos delicados aceptan ademas `--sandbox` (`contextbase auto --sandbox`, `contextbase init --sandbox`):
-en ese modo la configuracion se aplica dentro del sandbox y el proyecto real queda intacto hasta que se
-promueve a mano. Codigos de salida: `0` ok, `1` fallo, `2` uso incorrecto.
+Códigos de salida de la CLI: `0` éxito, `1` error de ejecución/compuerta, `2` error de uso.
 
 ---
 
 ## Arquitectura de Archivos
 
 ```
-bin/contextbase.js      entrada CLI
+bin/contextbase.js      punto de entrada CLI
 src/cli.js              router y comandos principales
-src/cli_extra.js        comandos de Telaraña (web/telarana/swarm), arbitraje, flujo y herramientas
-src/web.js              motor de Telaraña: decomposePrey, hydrateWorktreeMemory, subagents.json, Árbitro Automático y Economía de Tokens
-src/swarm.js            gestión de worktrees, ramas, estado espejado y sesiones de Arañas
-src/swarm-agents.js     lanzadores por terminal para OpenCode y Kilo Code
-src/specialists.js      detección de necesidad, provisión temporal de especialistas por proyecto, plan y retiro automático
-src/terminals.js        control de terminales de agente abiertas (list/close/send) con protección propia
-src/auto.js             automatización silenciosa, auto-reparación de configs y pulso de Telaraña
-src/autoconfig.js       autoconfiguración resiliente de MCP, permisos y plugins (OpenCode, Kilo, Claude, Cursor)
-src/watcher.js          observador en tiempo real, sincronización del árbol de trabajo y arbitraje continuo
-src/hooks.js            hooks Git y ejecutor de ciclo de vida (session-start, post-tool, session-stop, web-pulse)
-src/mcp.js              servidor MCP stdio (27 tools, resources, prompts, instrucciones vivas y watcher)
-src/scanner.js          escaneo, metadatos, Repomix, redacción
-src/generator.js        documentos y bloque sincronizado
-src/maintenance.js      inventario, frescura y brechas
-src/context.js          estado, digest y salud
-src/changelog.js        bitácora y rotación
-src/fsutil.js           escritura atómica y bloqueo
-src/rules.js            inyección de reglas con versión
-src/review.js           revisión tipo thermos: diff, contenidos, prompts y merge
-src/egm.js              modelo de calidad EGM (Elephant-Goldfish): revision adversarial, drift y catalogo
-src/sandbox.js          sandbox de contingencia: aisla operaciones delicadas y permite promover el resultado
-src/redundancy.js       redundancia del entorno global
-src/slop.js             delivery gate antislop sobre líneas agregadas
-src/installer.js        Skill y plugins globales multi-CLI
-src/export.js           exportación JSON/HTML
-src/strands.js          contexto Python y runner para Strands
-skills/contextbase/     definición de la Skill
-```
-
----
-
-## Pruebas
-
-```bash
-npm test
+src/cli_extra.js        blueprint, introspect, scenarios, adapt, migrate, web/swarm, egm, sandbox
+src/blueprint.js        obra jerárquica multi-dueños, fases estrictas y contratos conductuales
+src/introspect.js       índice rápido, escala micro..monorepo y fronteras REA (examined/notExamined)
+src/scenarios.js        deducción Happy+Unhappy Path y auditoría de riesgos/cobertura
+src/adapt.js            perfil universal, enrutamiento, pipeline atómico, limpieza y migración
+src/memory.js           memoria estructurada cross-session (JSONL + BM25 + needs_review)
+src/lean.js             escalera Lean de 7 escalones, mapa de símbolos, deuda y auditoría
+src/sdd.js              flujo SDD adaptativo por complejidad
+src/egm.js              EGM unificado (docs + deriva + Lean + slop + Happy/Unhappy)
+src/web.js              Telaraña: descomposición de Presa, hidratación y Árbitro Automático
+src/swarm.js            worktrees, ramas y sesiones de Arañas
+src/specialists.js      cuadrilla temporal de especialistas por evidencia
+src/auto.js             latido silencioso, refresco incremental y pulso EGM
+src/autoconfig.js       autoconfiguración resiliente y plugin OpenCode v2
+src/hooks.js            hooks Git y ciclo de vida (user-prompt, compaction, session-stop)
+src/mcp.js              servidor MCP stdio (31 tools, 14 resources, 3 prompts)
+src/installer.js        instalación de 2 skills consolidadas y poda de skills obsoletas
+src/rules.js            inyección del bloque v3.0.0 sin duplicación en .opencode/rules/
+src/doctor.js           diagnóstico global y handshake MCP real
+scripts/release-github.mjs  verificación local y publicación de contextbase.tgz sin Actions
+skills/                 contextbase y contextbase-egm
 ```
 
 ---

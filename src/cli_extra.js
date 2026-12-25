@@ -164,6 +164,18 @@ export async function runExtra(command, args, cwd) {
     return runSddCommand(args, cwd);
   }
 
+  if (command === 'blueprint' || command === 'obra') {
+    return runBlueprintCommand(args, cwd);
+  }
+
+  if (command === 'introspect') {
+    return runIntrospectCommand(args, cwd);
+  }
+
+  if (command === 'scenarios') {
+    return runScenariosCommand(args, cwd);
+  }
+
   if (command === 'adapt') {
     return runAdaptCommand(args, cwd);
   }
@@ -215,6 +227,28 @@ export async function runExtra(command, args, cwd) {
         console.log('  - [' + d.kind + '] ' + d.doc + ' -> ' + scope + ': ' + d.detail);
       }
       if (res.drift && res.drift.length) process.exitCode = 1;
+      return true;
+    }
+    if (sub === 'unified') {
+      const targetArg = typeof flags.target === 'string' ? flags.target : '';
+      const baseArg = typeof flags.base === 'string' ? flags.base : '';
+      const docsArg = typeof flags.docs === 'string' ? flags.docs : '';
+      const filesArg = typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const res = egm.egmUnifiedVerify(cwd, {
+        target: targetArg || undefined,
+        base: baseArg || undefined,
+        docsDir: docsArg || undefined,
+        files: filesArg,
+      });
+      if (isJson) { console.log(JSON.stringify(res, null, 2)); }
+      else {
+        console.log(c.bold + 'EGM Unificado (Docs + Código + Happy/Unhappy): ' + res.verdict + c.reset);
+        console.log('  Blockers: ' + res.blockers + ' | Majors: ' + res.majors + ' | Drift: ' + res.drift + ' | Readiness: ' + res.readinessScore + '/100 (' + res.scenarioVerdict + ')');
+        if (res.reasons && res.reasons.length) {
+          for (const r of res.reasons) console.log('  - ' + r);
+        }
+      }
+      if (res.verdict !== 'PASS') process.exitCode = 1;
       return true;
     }
     if (sub === 'review') {
@@ -612,6 +646,8 @@ function usEgmHelp() {
   return [
     'Uso: contextbase egm <subcomando> [opciones]',
     '',
+    '  unified [--target <archivo>] [--base <ref>] [--docs <dir>] [--json]',
+    '      Verificacion adversarial unificada: docs/deriva (si existen) + Lean + slop + Happy/Unhappy.',
     '  review  [--target <archivo>] [--base <ref>] [--json]',
     '      Revision Elephant-Goldfish del archivo indicado (por defecto, el directorio actual).',
     '  drift   [--docs <dir>] [--json]',
@@ -886,6 +922,28 @@ async function runMemoryCommand(args, cwd) {
       console.log(JSON.stringify(out, null, 2));
       return true;
     }
+    if (sub === 'unified') {
+      const targetArg = typeof flags.target === 'string' ? flags.target : '';
+      const baseArg = typeof flags.base === 'string' ? flags.base : '';
+      const docsArg = typeof flags.docs === 'string' ? flags.docs : '';
+      const filesArg = typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const res = egm.egmUnifiedVerify(cwd, {
+        target: targetArg || undefined,
+        base: baseArg || undefined,
+        docsDir: docsArg || undefined,
+        files: filesArg,
+      });
+      if (isJson) { console.log(JSON.stringify(res, null, 2)); }
+      else {
+        console.log(c.bold + 'EGM Unificado (Docs + Código + Happy/Unhappy): ' + res.verdict + c.reset);
+        console.log('  Blockers: ' + res.blockers + ' | Majors: ' + res.majors + ' | Drift: ' + res.drift + ' | Readiness: ' + res.readinessScore + '/100 (' + res.scenarioVerdict + ')');
+        if (res.reasons && res.reasons.length) {
+          for (const r of res.reasons) console.log('  - ' + r);
+        }
+      }
+      if (res.verdict !== 'PASS') process.exitCode = 1;
+      return true;
+    }
     if (sub === 'review') {
       const out = mem.memoryReview(cwd, {
         action: flags.action || args[2] || 'list',
@@ -1034,6 +1092,208 @@ async function runSddCommand(args, cwd) {
   }
 }
 
+async function runIntrospectCommand(args, cwd) {
+  const intro = await import('./introspect.js');
+  const flags = parseFlags(args.slice(1));
+  if (flags.help || args.includes('-h')) {
+    console.log('Uso: contextbase introspect [--goal "<texto>"] [--files a,b] [--callers <archivo|simbolo>] [--persist] [--json]');
+    return true;
+  }
+  const unknownPos = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && ['--goal', '--files', '--callers'].includes(arr[i - 1])));
+  if (unknownPos.length > 0 && !flags.callers && !flags.goal) {
+    failUsage('introspect', `argumento no reconocido: ${unknownPos[0]} (usa: --goal, --files, --callers, --persist, --json)`, cwd);
+    return true;
+  }
+  if (flags.callers !== undefined) {
+    if (flags.callers === true || !String(flags.callers).trim()) {
+      failUsage('introspect', '--callers requiere un archivo o simbolo objetivo', cwd);
+      return true;
+    }
+    const res = intro.callersOf(cwd, String(flags.callers));
+    console.log(JSON.stringify(res, null, 2));
+    return true;
+  }
+  const files = typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+  const res = intro.introspectProject(cwd, {
+    goal: typeof flags.goal === 'string' ? flags.goal : '',
+    files,
+    persist: Boolean(flags.persist),
+    force: Boolean(flags.force),
+  });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return true;
+  }
+  console.log(c.bold + `Introspección REA :: ${path.basename(res.root)} (${res.scale})` + c.reset);
+  console.log(`  Archivos: ${res.totalFiles} | Inspeccionados: ${res.boundaries.examinedCount} | notExamined: ${res.boundaries.notExaminedCount} (${res.boundaries.scopeMode})`);
+  console.log(`  Entry points: ${res.entryPoints.join(', ') || '(ninguno)'}`);
+  console.log(`  Superficies: routes=${res.surfaces.routes.length}, cli=${res.surfaces.cliCommands.length}, schemas=${res.surfaces.schemas.length}, trust=${res.surfaces.trustBoundaries.length}`);
+  if (res.hotspots.length) {
+    console.log('  Hotspots: ' + res.hotspots.slice(0, 5).map((h) => `${h.file} (in:${h.importedByCount})`).join(', '));
+  }
+  return true;
+}
+
+async function runScenariosCommand(args, cwd) {
+  const scen = await import('./scenarios.js');
+  const flags = parseFlags(args.slice(1));
+  if (flags.help || args.includes('-h')) {
+    console.log('Uso: contextbase scenarios [--goal "<texto>"] [--files a,b] [--verify] [--base <ref>] [--persist] [--json]');
+    return true;
+  }
+  const files = typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+  if (flags.verify) {
+    const cov = scen.verifyScenarioCoverage(cwd, {
+      files,
+      base: typeof flags.base === 'string' ? flags.base : undefined,
+      goal: typeof flags.goal === 'string' ? flags.goal : '',
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(cov, null, 2));
+    } else {
+      console.log(c.bold + `Cobertura Happy + Unhappy :: ${cov.verdict} (${cov.readinessScore}/100)` + c.reset);
+      console.log(`  ${cov.summary}`);
+      for (const gap of cov.missingCoverage) console.log('  - ' + gap);
+    }
+    if (cov.verdict !== 'READY') process.exitCode = 1;
+    return true;
+  }
+  const goalPos = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && ['--goal', '--files', '--base'].includes(arr[i - 1]))).join(' ');
+  const goal = typeof flags.goal === 'string' ? flags.goal : goalPos;
+  const res = scen.deduceScenarios(cwd, { goal, files, persist: Boolean(flags.persist) });
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return true;
+  }
+  console.log(c.bold + `Escenarios Autónomos (${res.scale}) :: ${res.goal}` + c.reset);
+  console.log(`  Superficies: ${res.surfaces.join(', ')} | Happy: ${res.happyPaths.length} | Unhappy: ${res.unhappyPaths.length}`);
+  console.log(c.green + '  Happy Paths:' + c.reset);
+  for (const h of res.happyPaths) console.log(`    - [${h.id}] ${h.title}: ${h.expectation}`);
+  console.log(c.yellow + '  Unhappy Paths:' + c.reset);
+  for (const u of res.unhappyPaths) console.log(`    - [${u.id}] (${u.priority}) ${u.title}: ${u.expectation}`);
+  return true;
+}
+
+async function runBlueprintCommand(args, cwd) {
+  const bp = await import('./blueprint.js');
+  const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'status';
+  const flags = parseFlags(args.slice(1));
+  const json = Boolean(flags.json);
+  const splitList = (val) => (typeof val === 'string' ? val.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
+
+  if (sub === 'help' || flags.help || args.includes('-h')) {
+    console.log([
+      'Uso: contextbase blueprint <subcomando> [opciones]',
+      '  plan --goal "<texto>" [--id <slug>] [--provision-crew] [--force] [--json]',
+      '  status [--id <slug>] [--json]',
+      '  list [--json]',
+      '  gate [--id <slug>] [--phase <id>] [--evidence "a,b"] [--artifacts "x,y"] [--run-egm] [--run-commands] [--json]',
+      '  advance [--id <slug>] [--phase <id>] [--evidence "a,b"] [--artifacts "x,y"] [--run-egm] [--run-commands] [--json]',
+      '  contracts [--id <slug>] [--verify] [--run-commands] [--json]',
+    ].join('\n'));
+    return true;
+  }
+
+  try {
+    if (sub === 'list') {
+      const items = bp.listBlueprints(cwd);
+      console.log(JSON.stringify(items, null, 2));
+      return true;
+    }
+    if (sub === 'status') {
+      const current = bp.getActiveBlueprint(cwd, typeof flags.id === 'string' ? flags.id : null);
+      if (json) {
+        console.log(JSON.stringify(current, null, 2));
+        return true;
+      }
+      if (!current) {
+        console.log('(sin obra activa; crea una con: contextbase blueprint plan --goal "...")');
+        return true;
+      }
+      console.log(bp.renderBlueprintMarkdown(current));
+      return true;
+    }
+    if (sub === 'plan') {
+      const goalPos = args.slice(2).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && ['--goal', '--id', '--files'].includes(arr[i - 1]))).join(' ');
+      const goal = typeof flags.goal === 'string' ? flags.goal : goalPos;
+      if (!goal) {
+        failUsage('blueprint plan', '--goal "<objetivo>" es obligatorio', cwd);
+        return true;
+      }
+      const created = bp.createBlueprint(cwd, {
+        id: typeof flags.id === 'string' ? flags.id : undefined,
+        goal,
+        files: splitList(flags.files),
+        force: Boolean(flags.force),
+        provisionCrew: Boolean(flags['provision-crew']),
+      });
+      console.log(json ? JSON.stringify(created, null, 2) : bp.renderBlueprintMarkdown(created));
+      return true;
+    }
+    if (sub === 'gate') {
+      const res = bp.gatePhase(
+        cwd,
+        typeof flags.id === 'string' ? flags.id : null,
+        typeof flags.phase === 'string' ? flags.phase : null,
+        {
+          evidence: splitList(flags.evidence),
+          artifacts: splitList(flags.artifacts),
+          files: splitList(flags.files),
+          base: typeof flags.base === 'string' ? flags.base : undefined,
+          runCommands: Boolean(flags['run-commands']),
+          runEgm: Boolean(flags['run-egm']),
+          autoEvidence: Boolean(flags['auto-evidence']),
+        }
+      );
+      console.log(JSON.stringify(res, null, 2));
+      if (!res.passed) process.exitCode = 1;
+      return true;
+    }
+    if (sub === 'advance') {
+      const res = bp.advanceBlueprintPhase(
+        cwd,
+        typeof flags.id === 'string' ? flags.id : null,
+        {
+          phase: typeof flags.phase === 'string' ? flags.phase : undefined,
+          evidence: splitList(flags.evidence),
+          artifacts: splitList(flags.artifacts),
+          files: splitList(flags.files),
+          base: typeof flags.base === 'string' ? flags.base : undefined,
+          runCommands: Boolean(flags['run-commands']),
+          runEgm: Boolean(flags['run-egm']),
+          autoEvidence: Boolean(flags['auto-evidence']),
+        }
+      );
+      console.log(JSON.stringify(res, null, 2));
+      if (!res.advanced && !res.alreadyCompleted) process.exitCode = 1;
+      return true;
+    }
+    if (sub === 'contracts') {
+      if (flags.verify) {
+        const res = bp.verifyBehaviorBaseline(cwd, typeof flags.id === 'string' ? flags.id : null, {
+          runCommands: Boolean(flags['run-commands']),
+        });
+        console.log(JSON.stringify(res, null, 2));
+        if (!res.ok) process.exitCode = 1;
+        return true;
+      }
+      const id = typeof flags.id === 'string' ? flags.id : null;
+      const res = bp.recordBehaviorBaseline(cwd, id, {
+        contracts: [],
+        cases: [],
+      });
+      console.log(JSON.stringify(res, null, 2));
+      return true;
+    }
+    failUsage('blueprint', `subcomando desconocido: ${sub} (usa: plan|status|gate|advance|contracts|list)`, cwd);
+    return true;
+  } catch (err) {
+    console.error(c.red + (err.message || String(err)) + c.reset);
+    process.exitCode = err.code === 'CB_USAGE' ? 2 : 1;
+    return true;
+  }
+}
+
 async function runAdaptCommand(args, cwd) {
   const adapt = await import('./adapt.js');
   const sub = args[1] && !args[1].startsWith('--') ? args[1] : 'profile';
@@ -1049,7 +1309,52 @@ async function runAdaptCommand(args, cwd) {
     console.log(JSON.stringify(plan, null, 2));
     return true;
   }
-  failUsage('adapt', 'subcomando desconocido: ' + sub + ' (usa: profile|route "<objetivo>")', cwd);
+  if (sub === 'pipeline') {
+    const goal = typeof flags.goal === 'string'
+      ? flags.goal
+      : args.slice(2).filter((a, i, arr) => !a.startsWith('--') && !(i > 0 && ['--goal', '--id', '--files', '--base'].includes(arr[i - 1]))).join(' ');
+    const files = typeof flags.files === 'string' ? flags.files.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const res = adapt.runAutonomousPipeline(cwd, {
+      goal,
+      id: typeof flags.id === 'string' ? flags.id : undefined,
+      files,
+      persist: !flags['no-persist'],
+      force: Boolean(flags.force),
+      provisionCrew: Boolean(flags['provision-crew']),
+      base: typeof flags.base === 'string' ? flags.base : undefined,
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return true;
+  }
+  if (sub === 'capabilities') {
+    const q = typeof flags.query === 'string' ? flags.query : args.slice(2).filter((a) => !a.startsWith('--')).join(' ');
+    console.log(JSON.stringify(adapt.discoverCapabilities(q), null, 2));
+    return true;
+  }
+  if (sub === 'blueprint') {
+    return runBlueprintCommand(['blueprint', ...args.slice(2)], cwd);
+  }
+  if (sub === 'introspect') {
+    return runIntrospectCommand(['introspect', ...args.slice(2)], cwd);
+  }
+  if (sub === 'scenarios') {
+    return runScenariosCommand(['scenarios', ...args.slice(2)], cwd);
+  }
+  if (sub === 'verify') {
+    return runScenariosCommand(['scenarios', '--verify', ...args.slice(2)], cwd);
+  }
+  if (sub === 'clean') {
+    const res = adapt.cleanProjectRedundancy(cwd, { dryRun: Boolean(flags['dry-run']) });
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(c.bold + `Limpieza de redundancias (${res.dryRun ? 'dry-run' : 'aplicada'}): ${res.totalCleaned} elemento(s)` + c.reset);
+      for (const r of res.removed) console.log(`  - eliminado: ${r.path} (${r.reason})`);
+      for (const d of res.deduplicated) console.log(`  - deduplicado: ${d.path} (${d.duplicatesRemoved} bloque(s))`);
+    }
+    return true;
+  }
+  failUsage('adapt', 'subcomando desconocido: ' + sub + ' (usa: profile|route|pipeline|blueprint|capabilities|introspect|scenarios|verify|clean)', cwd);
   return true;
 }
 
@@ -1063,7 +1368,6 @@ async function runMigrateCommand(args) {
   const res = adapt.applyMigration({
     apply,
     keepAgents,
-    installOrchestrator: !flags['no-orchestrator'],
   });
   console.log(JSON.stringify(res, null, 2));
   return true;

@@ -4,32 +4,59 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+let pkg;
+try {
+  pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+} catch (err) {
+  console.error(`[release] no se pudo leer package.json: ${err && err.message ? err.message : err}`);
+  process.exit(1);
+}
 const version = pkg.version;
 const tag = `v${version}`;
 
 function run(cmd, args, opts = {}) {
-  return execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: opts.stdio || 'inherit', windowsHide: true, ...opts });
+  return execFileSync(cmd, args, {
+    cwd: root,
+    encoding: 'utf8',
+    shell: false,
+    windowsHide: true,
+    stdio: opts.stdio || 'inherit',
+    ...opts,
+  });
 }
 
-console.log(`[release] version ${version} (${tag})`);
+function runNpm(args, opts = {}) {
+  if (process.platform === 'win32') {
+    const comspec = process.env.ComSpec || 'cmd.exe';
+    return run(comspec, ['/d', '/s', '/c', 'npm', ...args], opts);
+  }
+  return run('npm', args, opts);
+}
 
-console.log('[release] running tests...');
-run(process.execPath, ['--test']);
+console.log(`[release] version ${version} (${tag}) - verificacion local sin GitHub Actions`);
 
-console.log('[release] building npm tarball...');
-const packed = run('npm', ['pack', '--silent'], { stdio: ['ignore', 'pipe', 'inherit'], shell: process.platform === 'win32' }).trim().split(/\r?\n/).pop();
+console.log('[release] 1/3 ejecutando suite de pruebas...');
+run(process.execPath, ['--test', 'test/*.test.js']);
+
+console.log('[release] 2/3 ejecutando puerta probabilistica del Arbitro (verify --rounds 2)...');
+run(process.execPath, [path.join(root, 'bin', 'contextbase.js'), 'verify', '--rounds', '2']);
+
+console.log('[release] 3/3 ejecutando control anti-slop...');
+run(process.execPath, [path.join(root, 'bin', 'contextbase.js'), 'slop']);
+
+console.log('[release] empaquetando tarball npm...');
+const packed = runNpm(['pack', '--silent'], { stdio: ['ignore', 'pipe', 'inherit'] }).trim().split(/\r?\n/).pop();
 const src = path.join(root, packed);
 const stable = path.join(root, 'contextbase.tgz');
 fs.copyFileSync(src, stable);
 console.log(`[release] ${packed} -> contextbase.tgz`);
 
-console.log('[release] publishing to GitHub Releases (requires writable GH_TOKEN)...');
+console.log('[release] publicando en GitHub Releases (requiere GH_TOKEN con permiso de escritura)...');
 try {
   run('gh', ['release', 'view', tag], { stdio: 'ignore' });
   run('gh', ['release', 'upload', tag, 'contextbase.tgz', '--clobber']);
-  console.log(`[release] uploaded contextbase.tgz to existing release ${tag}`);
+  console.log(`[release] subido contextbase.tgz a release existente ${tag}`);
 } catch {
   run('gh', ['release', 'create', tag, 'contextbase.tgz', '--title', tag, '--generate-notes']);
-  console.log(`[release] created GitHub release ${tag} with contextbase.tgz`);
+  console.log(`[release] creado GitHub release ${tag} con contextbase.tgz`);
 }

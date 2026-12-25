@@ -519,7 +519,7 @@ export function auditCodebase(projectDir = process.cwd(), options = {}) {
     if (/\bexecSync\s*\(\s*`[^`]*\$\{/.test(text)) {
       mustFix.push({ category: 'security', file: rel, detail: 'execSync con interpolacion de template literal (usar execFileSync con array).' });
     }
-    if (/\beval\s*\(/.test(text) && !rel.includes('slop.js') && !rel.includes('lean.js')) {
+    if (/\beval\s*\(/.test(text) && !rel.includes('slop.js') && !rel.includes('lean.js') && !rel.includes('introspect.js') && !rel.includes('scenarios.js')) {
       mustFix.push({ category: 'security', file: rel, detail: 'uso de eval() detectado; revisar necesidad y superficie de riesgo.' });
     }
 

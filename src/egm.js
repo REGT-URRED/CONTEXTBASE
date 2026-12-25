@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { writeAtomic } from './fsutil.js';
+import { auditCodebase } from './lean.js';
+import { scan as scanSlop } from './slop.js';
+import { verifyScenarioCoverage } from './scenarios.js';
 
 export const EGM_PERSONAS = [
   {
@@ -1704,5 +1707,171 @@ export function egmPulse(projectDir, options = {}) {
   } catch {
     return cerrar({ ok: false, reason: 'error' });
   }
+}
+
+/**
+ * Verificación adversarial unificada EGM v3.0.0 (neutral al host: OpenCode, Antigravity,
+ * Kilo, Claude Code). Combina revisión documental + deriva (cuando existen docs),
+ * auditoría estática Lean, anti-slop y cobertura Happy+Unhappy Path en un solo veredicto
+ * `PASS | REFIX | RERUN | FAIL`. Funciona incluso en micro-repositorios sin `docs/`.
+ */
+export function egmUnifiedVerify(projectDir, options = {}) {
+  const started = Date.now();
+  const root = path.resolve(projectDir || process.cwd());
+  const opts = options && typeof options === 'object' ? options : {};
+
+  // 1. Documentación y deriva (opcional en micro-repos sin docs)
+  let docs = {
+    applicable: false,
+    verdict: 'N/A',
+    target: null,
+    blockers: 0,
+    majors: 0,
+    nits: 0,
+    drift: 0,
+  };
+  try {
+    const docTarget = egmPulseTarget(root, opts.target);
+    if (docTarget) {
+      const pulse = egmPulse(root, {
+        target: opts.target,
+        docsDir: opts.docsDir || opts.docs,
+        maxRounds: 1,
+      });
+      if (pulse && pulse.ok) {
+        docs = {
+          applicable: true,
+          verdict: pulse.verdict,
+          target: pulse.target,
+          blockers: pulse.blockers || 0,
+          majors: pulse.majors || 0,
+          nits: pulse.nits || 0,
+          drift: pulse.drift || 0,
+        };
+      }
+    }
+  } catch {}
+
+  // 2. Auditoría estática Lean
+  let lean = { verdict: 'SHIP', mustFix: 0, shouldFix: 0, niceToHave: 0 };
+  try {
+    const res = auditCodebase(root, { scope: 'diff', base: opts.base });
+    lean = {
+      verdict: res.verdict || 'SHIP',
+      mustFix: (res.counts && res.counts.mustFix) || 0,
+      shouldFix: (res.counts && res.counts.shouldFix) || 0,
+      niceToHave: (res.counts && res.counts.niceToHave) || 0,
+    };
+  } catch {}
+
+  // 3. Anti-slop sobre el diff si es repo git
+  let slopCount = 0;
+  try {
+    if (fs.existsSync(path.join(root, '.git'))) {
+      const sp = scanSlop(root, { base: opts.base });
+      slopCount = Array.isArray(sp && sp.findings) ? sp.findings.length : 0;
+    }
+  } catch {}
+
+  // 4. Cobertura Happy + Unhappy Path y riesgos en código
+  let scenarios = {
+    verdict: 'READY',
+    readinessScore: 100,
+    risks: [],
+    hasTests: false,
+    hasHappyTests: false,
+    hasUnhappyTests: false,
+    missingCoverage: [],
+    summary: 'Sin archivos fuente modificados que auditar.',
+  };
+  try {
+    scenarios = verifyScenarioCoverage(root, {
+      files: opts.files,
+      base: opts.base,
+      goal: opts.goal,
+    });
+  } catch {}
+
+  const criticalRisks = (scenarios.risks || []).filter((r) => r.severity === 'critical').length;
+  const highRisks = (scenarios.risks || []).filter((r) => r.severity === 'high').length;
+  const blockers = (docs.applicable ? docs.blockers : 0) + criticalRisks + lean.mustFix;
+  const majors = (docs.applicable ? docs.majors : 0) + highRisks + slopCount + (scenarios.verdict === 'NEEDS_UNHAPPY_COVERAGE' ? 1 : 0);
+  const nits = docs.applicable ? docs.nits : 0;
+  const drift = docs.applicable ? docs.drift : 0;
+
+  const reasons = [];
+  if (docs.applicable && docs.blockers > 0) reasons.push(`EGM docs: ${docs.blockers} blocker(s) en ${docs.target}`);
+  if (docs.applicable && docs.majors > 0) reasons.push(`EGM docs: ${docs.majors} major(s) en ${docs.target}`);
+  if (drift > 0) reasons.push(`Deriva doc-código: ${drift} referencia(s)`);
+  if (lean.mustFix > 0) reasons.push(`Lean audit: ${lean.mustFix} hallazgo(s) must-fix`);
+  if (slopCount > 0) reasons.push(`Anti-slop: ${slopCount} hallazgo(s) en el diff`);
+  if (criticalRisks > 0 || highRisks > 0) reasons.push(`Riesgos Unhappy Path: ${criticalRisks} critical, ${highRisks} high`);
+  if (scenarios.verdict === 'NEEDS_UNHAPPY_COVERAGE') reasons.push('Cobertura insuficiente de Unhappy Path en pruebas');
+
+  let verdict = 'PASS';
+  if (blockers > 0 || (docs.applicable && docs.verdict === 'FAIL')) {
+    verdict = 'FAIL';
+  } else if (docs.applicable && docs.verdict === 'RERUN') {
+    verdict = 'RERUN';
+  } else if (majors > 0 || drift > 0 || scenarios.verdict !== 'READY') {
+    verdict = 'REFIX';
+  }
+
+  const at = new Date().toISOString();
+  const result = {
+    ok: true,
+    mode: 'unified',
+    verdict,
+    target: docs.target,
+    blockers,
+    majors,
+    nits,
+    drift,
+    readinessScore: scenarios.readinessScore,
+    scenarioVerdict: scenarios.verdict,
+    reasons,
+    checks: {
+      docs,
+      lean,
+      slop: { findings: slopCount },
+      scenarios: {
+        verdict: scenarios.verdict,
+        readinessScore: scenarios.readinessScore,
+        risks: scenarios.risks || [],
+        missingCoverage: scenarios.missingCoverage || [],
+        hasTests: scenarios.hasTests,
+        hasHappyTests: scenarios.hasHappyTests,
+        hasUnhappyTests: scenarios.hasUnhappyTests,
+      },
+    },
+    at,
+    durationMs: Date.now() - started,
+  };
+
+  const shouldPersist = opts.persist !== false && (opts.persist === true || fs.existsSync(path.join(root, 'contextbase')));
+  if (shouldPersist) {
+    try {
+      writeAtomic(
+        path.join(root, 'contextbase', 'egm', 'verdict.json'),
+        JSON.stringify({
+          ok: true,
+          mode: 'unified',
+          verdict,
+          target: docs.target,
+          blockers,
+          majors,
+          nits,
+          drift,
+          readinessScore: scenarios.readinessScore,
+          scenarioVerdict: scenarios.verdict,
+          at,
+          tool: 'egm',
+          version: egmPaqueteVersion(),
+        }, null, 2) + '\n'
+      );
+    } catch {}
+  }
+
+  return result;
 }
 

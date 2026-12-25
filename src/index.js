@@ -58,3 +58,25 @@ export * as memory from './memory.js';
 export * as lean from './lean.js';
 export * as sdd from './sdd.js';
 export * as adapt from './adapt.js';
+export * as introspect from './introspect.js';
+export * as scenarios from './scenarios.js';
+export * as blueprint from './blueprint.js';
+export { getFastProjectIndex, introspectProject, callersOf, classifyScale } from './introspect.js';
+export { deduceScenarios, verifyScenarioCoverage, formatScenariosForDigest } from './scenarios.js';
+export { egmUnifiedVerify } from './egm.js';
+export { cleanProjectRedundancy, runAutonomousPipeline, discoverCapabilities } from './adapt.js';
+export {
+  BLUEPRINT_DIR,
+  PROJECT_DOMAINS,
+  classifyProjectDomain,
+  synthesizeOrganization,
+  createBlueprint,
+  getActiveBlueprint,
+  listBlueprints,
+  assertPhaseAllowed,
+  gatePhase,
+  advanceBlueprintPhase,
+  recordBehaviorBaseline,
+  verifyBehaviorBaseline,
+  formatBlueprintForDigest,
+} from './blueprint.js';

@@ -74,7 +74,7 @@ const TOOLS = [
   { name: 'contextbase_init', description: 'Garantiza la memoria ContextBase y autoconfigura agentes (OpenCode, Kilo, Claude, Cursor y puentes universales) sin intervencion manual.', inputSchema: { type: 'object', properties: { autoConfig: { type: 'boolean' }, universal: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_hook', description: 'Ejecuta o instala hooks automaticos (install|remove|session-start|post-tool|session-stop|web-pulse).', inputSchema: { type: 'object', properties: { action: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, additionalProperties: false } },
   { name: 'contextbase_mission', description: 'Devuelve el prompt de mision de orquestacion y testing (Lead Orchestrator).', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'contextbase_egm_review', description: 'Modelo de calidad EGM (Elephant-Goldfish) nativo: revision adversarial por severidad (blocker/major/nit) con 10 personas y 5 estandares, deteccion de drift doc-codigo y convergencia por rondas limpias. action=review (target opcional), action=drift, action=personas|standards|skills.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['review', 'drift', 'personas', 'standards', 'skills'] }, target: { type: 'string' }, base: { type: 'string' }, docs: { type: 'string' } }, required: ['action'], additionalProperties: false } },
+  { name: 'contextbase_egm_review', description: 'Modelo de calidad EGM (Elephant-Goldfish) unificado y neutral al host: action=unified (docs + deriva + Lean + slop + Happy/Unhappy), action=review (target opcional), action=drift, action=personas|standards|skills.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['unified', 'review', 'drift', 'personas', 'standards', 'skills'] }, target: { type: 'string' }, base: { type: 'string' }, docs: { type: 'string' }, files: { type: 'array', items: { type: 'string' } } }, required: ['action'], additionalProperties: false } },
   { name: 'contextbase_swarm_start', description: 'Lanza la Telaraña / Enjambre sobre la Presa: un worktree pre-hidratado, hilo disjunto, 3 subagentes secuenciales y una sesion por Araña (con universal: true soporta cualquier agente del mercado).', inputSchema: { type: 'object', properties: { task: { type: 'string' }, prey: { type: 'string' }, workers: { type: 'number' }, spiders: { type: 'number' }, agent: { type: 'string' }, universal: { type: 'boolean' }, agentCmd: { type: 'string' }, base: { type: 'string' }, ttl: { type: 'number' } }, additionalProperties: false } },
   { name: 'contextbase_swarm_status', description: 'Estado de las Arañas/workers, Zona de Flujo, Economia de Tokens y Árbitro Automático (pasar arbitrate: true para evaluar PASS/REFIX/RERUN/FAIL, flow: true para flow.md o metrics: true para metrics.json).', inputSchema: { type: 'object', properties: { run: { type: 'string' }, arbitrate: { type: 'boolean' }, flow: { type: 'boolean' }, metrics: { type: 'boolean' } }, additionalProperties: false } },
   { name: 'contextbase_swarm_send', description: 'Envia un mensaje u orden de REFIX a una Araña/worker (o all). Entrega nativa en la sesion viva o por archivo.', inputSchema: { type: 'object', properties: { worker: { type: 'string' }, spider: { type: 'string' }, message: { type: 'string' }, run: { type: 'string' } }, required: ['message'], additionalProperties: false } },
@@ -85,7 +85,7 @@ const TOOLS = [
   { name: 'contextbase_memory', description: 'Memoria estructurada cross-session (reemplazo de Engram): action=save|search|context|get|update|review|summary|stats con soporte de topic_key, BM25 y deteccion de obsolescencia.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'search', 'context', 'get', 'update', 'review', 'summary', 'stats'] }, id: { type: 'number' }, title: { type: 'string' }, content: { type: 'string' }, query: { type: 'string' }, type: { type: 'string' }, scope: { type: 'string' }, topic_key: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, files: { type: 'array', items: { type: 'string' } }, status: { type: 'string' }, limit: { type: 'number' }, reviewAction: { type: 'string' }, reason: { type: 'string' }, goal: { type: 'string' }, supersededBy: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { name: 'contextbase_lean', description: 'Disciplina Lean de 7 escalones (reemplazo de Ponytail): action=status|set|map|debt|audit|instructions. Modos: auto|lite|full|ultra|off.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'set', 'map', 'debt', 'audit', 'instructions'] }, mode: { type: 'string' }, global: { type: 'boolean' }, budget: { type: 'number' }, save: { type: 'boolean' }, marker: { type: 'string' }, scope: { type: 'string' }, base: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { name: 'contextbase_sdd', description: 'Flujo SDD adaptativo (reemplazo de Gentle-AI SDD): action=status|classify|new|phase|advance|verify|archive|list.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['status', 'classify', 'new', 'phase', 'advance', 'verify', 'archive', 'list'] }, slug: { type: 'string' }, goal: { type: 'string' }, complexity: { type: 'string' }, phase: { type: 'string' }, status: { type: 'string' }, content: { type: 'string' }, note: { type: 'string' }, force: { type: 'boolean' } }, required: ['action'], additionalProperties: false } },
-  { name: 'contextbase_adapt', description: 'Adaptabilidad universal y migracion segura: action=profile|route|migrate.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['profile', 'route', 'migrate'] }, goal: { type: 'string' }, apply: { type: 'boolean' }, keepAgents: { type: 'array', items: { type: 'string' } }, installOrchestrator: { type: 'boolean' } }, required: ['action'], additionalProperties: false } }
+  { name: 'contextbase_adapt', description: 'Adaptabilidad universal, pipeline atomico (code-mode), introspeccion REA, Happy+Unhappy Path, obra jerarquica por fases estrictas (blueprint), contratos conductuales, limpieza y migracion sin orquestadores.', inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['profile', 'route', 'introspect', 'scenarios', 'verify', 'blueprint', 'pipeline', 'capabilities', 'clean', 'migrate'] }, op: { type: 'string', enum: ['plan', 'status', 'gate', 'advance', 'contracts', 'verify-contracts', 'list'] }, id: { type: 'string' }, phase: { type: 'string' }, goal: { type: 'string' }, query: { type: 'string' }, files: { type: 'array', items: { type: 'string' } }, evidence: { type: 'array', items: { type: 'string' } }, artifacts: { type: 'array', items: { type: 'string' } }, contracts: { type: 'array', items: { type: 'object' } }, cases: { type: 'array', items: { type: 'object' } }, provisionCrew: { type: 'boolean' }, runCommands: { type: 'boolean' }, runEgm: { type: 'boolean' }, target: { type: 'string' }, base: { type: 'string' }, persist: { type: 'boolean' }, force: { type: 'boolean' }, dryRun: { type: 'boolean' }, apply: { type: 'boolean' }, keepAgents: { type: 'array', items: { type: 'string' } } }, required: ['action'], additionalProperties: false } }
 ];
 
 const RESOURCES = [
@@ -101,7 +101,8 @@ const RESOURCES = [
   { uri: 'contextbase://control/obedience', name: 'Gobernanza Soberana', description: 'Reporte de obediencia e Índice de Control Soberano (0-100)', mimeType: 'application/json' },
   { uri: 'contextbase://memory/context', name: 'Memoria Estructurada', description: 'Resumen de sesion, decisiones recientes y alertas needs_review', mimeType: 'application/json' },
   { uri: 'contextbase://lean/map', name: 'Mapa de Reutilizacion', description: 'Simbolos exportados por carpeta para reutilizar antes de escribir', mimeType: 'text/plain' },
-  { uri: 'contextbase://adapt/profile', name: 'Perfil Adaptativo', description: 'Stack, comandos, especialistas y modo Lean del proyecto', mimeType: 'application/json' }
+  { uri: 'contextbase://adapt/profile', name: 'Perfil Adaptativo', description: 'Stack, comandos, especialistas y modo Lean del proyecto', mimeType: 'application/json' },
+  { uri: 'contextbase://blueprint/active', name: 'Obra Activa (Blueprint)', description: 'Plano maestro activo con Dueño(s), Directores, cuadrilla y fases estrictas', mimeType: 'application/json' }
 ];
 
 const PROMPTS = [
@@ -158,6 +159,10 @@ async function readResourceContent(uri, projectDir) {
     const adapt = await import('./adapt.js');
     return { uri, mimeType: 'application/json', text: JSON.stringify(adapt.buildProjectProfile(projectDir, { persist: false }), null, 2) };
   }
+  if (uri === 'contextbase://blueprint/active') {
+    const bp = await import('./blueprint.js');
+    return { uri, mimeType: 'application/json', text: JSON.stringify(bp.getActiveBlueprint(projectDir), null, 2) };
+  }
   if (uri === 'contextbase://strands/context') {
     const filePath = path.join(projectDir, 'contextbase', 'strands', 'context.json');
     if (!fs.existsSync(filePath)) return { uri, mimeType: 'application/json', text: '' };
@@ -190,12 +195,13 @@ function buildLiveInstructions(projectDir) {
     const state = collectState(projectDir);
     const digest = buildDigest(state, SERVER.version);
     return [
-      'MODO AUTOMATICO CONTEXTBASE v2.0.0 ACTIVO ("No es la IA, es quien controla a la IA"):',
-      '1. Tienes acceso directo y preautorizado a contextbase_* (incluye contextbase_memory, contextbase_lean, contextbase_sdd y contextbase_adapt).',
-      '2. Aplica la escalera Lean de 7 escalones antes de escribir codigo; nunca recortes validacion, errores, seguridad ni accesibilidad.',
-      '3. Al finalizar, guarda decisiones clave en contextbase_memory, registra contextbase_log y actualiza contextbase_task. Guardar memoria nunca reemplaza responder al usuario.',
-      '4. Para objetivos multi-modulo o paralelos usa contextbase_adapt (route) + contextbase_sdd / contextbase_swarm_start con arbitrate.',
-      '5. Contexto vivo del proyecto:',
+      'MODO AUTOMATICO CONTEXTBASE v3.0.0 ACTIVO (SIN ORQUESTADORES EXTERNOS) ("No es la IA, es quien controla a la IA"):',
+      '1. Opera sobre el agente nativo con acceso preautorizado a contextbase_* (usa contextbase_adapt action="pipeline" para arrancar en 1 paso atomico).',
+      '2. Respeta el orden estricto de fases de la obra (blueprint: terreno -> planos -> cimientos -> estructura -> instalaciones -> acabados): nunca saltes ni mezcles fases.',
+      '3. Basa decisiones en evidencia verificada (examined/notExamined) y cubre Happy Path + Unhappy Path antes de cerrar cambios no triviales.',
+      '4. Aplica la escalera Lean de 7 escalones; nunca recortes validacion en fronteras, errores, seguridad ni accesibilidad.',
+      '5. Al finalizar, valida con contextbase_egm_review (unified), guarda decisiones clave en contextbase_memory, registra contextbase_log y actualiza contextbase_task. Guardar memoria nunca reemplaza responder al usuario.',
+      '6. Contexto vivo del proyecto:',
       '',
       digest
     ].join('\n');
@@ -326,6 +332,14 @@ async function callTool(name, args = {}, projectDir) {
   if (name === 'contextbase_egm_review') {
     const egm = await import('./egm.js');
     const action = String((args && args.action) || 'review');
+    if (action === 'unified') {
+      return JSON.stringify(egm.egmUnifiedVerify(projectDir, {
+        target: args.target || undefined,
+        base: args.base || undefined,
+        docsDir: args.docs || undefined,
+        files: Array.isArray(args.files) ? args.files : undefined,
+      }), null, 2);
+    }
     if (action === 'personas') return JSON.stringify(egm.EGM_PERSONAS, null, 2);
     if (action === 'standards') return JSON.stringify(egm.EGM_ESTANDARES, null, 2);
     if (action === 'skills') return JSON.stringify(egm.EGM_SKILLS, null, 2);
@@ -441,7 +455,99 @@ async function callTool(name, args = {}, projectDir) {
     const action = String((args && args.action) || 'profile');
     if (action === 'profile') return JSON.stringify(adapt.buildProjectProfile(projectDir), null, 2);
     if (action === 'route') return JSON.stringify(adapt.routeProblem(projectDir, args.goal || ''), null, 2);
-    if (action === 'migrate') return JSON.stringify(adapt.applyMigration({ apply: Boolean(args.apply), keepAgents: args.keepAgents, installOrchestrator: args.installOrchestrator }), null, 2);
+    if (action === 'introspect') {
+      const intro = await import('./introspect.js');
+      if (args.target) {
+        return JSON.stringify(intro.callersOf(projectDir, args.target), null, 2);
+      }
+      return JSON.stringify(intro.introspectProject(projectDir, {
+        goal: args.goal || '',
+        files: Array.isArray(args.files) ? args.files : undefined,
+        persist: Boolean(args.persist),
+      }), null, 2);
+    }
+    if (action === 'scenarios') {
+      const scen = await import('./scenarios.js');
+      return JSON.stringify(scen.deduceScenarios(projectDir, {
+        goal: args.goal || '',
+        files: Array.isArray(args.files) ? args.files : undefined,
+        persist: args.persist !== false,
+      }), null, 2);
+    }
+    if (action === 'verify') {
+      const scen = await import('./scenarios.js');
+      return JSON.stringify(scen.verifyScenarioCoverage(projectDir, {
+        files: Array.isArray(args.files) ? args.files : undefined,
+        base: args.base || undefined,
+        goal: args.goal || '',
+      }), null, 2);
+    }
+    if (action === 'pipeline') {
+      return JSON.stringify(adapt.runAutonomousPipeline(projectDir, {
+        goal: args.goal || '',
+        files: Array.isArray(args.files) ? args.files : undefined,
+        id: args.id || undefined,
+        persist: args.persist !== false,
+        force: Boolean(args.force),
+        provisionCrew: Boolean(args.provisionCrew),
+        base: args.base || undefined,
+      }), null, 2);
+    }
+    if (action === 'capabilities') {
+      return JSON.stringify(adapt.discoverCapabilities(args.query || args.goal || ''), null, 2);
+    }
+    if (action === 'blueprint') {
+      const bp = await import('./blueprint.js');
+      const op = String(args.op || 'status');
+      if (op === 'list') return JSON.stringify(bp.listBlueprints(projectDir), null, 2);
+      if (op === 'status') return JSON.stringify(bp.getActiveBlueprint(projectDir, args.id || null), null, 2);
+      if (op === 'plan') {
+        return JSON.stringify(bp.createBlueprint(projectDir, {
+          id: args.id || undefined,
+          goal: args.goal || '',
+          files: Array.isArray(args.files) ? args.files : undefined,
+          force: Boolean(args.force),
+          provisionCrew: Boolean(args.provisionCrew),
+        }), null, 2);
+      }
+      if (op === 'gate') {
+        return JSON.stringify(bp.gatePhase(projectDir, args.id || null, args.phase || null, {
+          evidence: args.evidence,
+          artifacts: args.artifacts,
+          files: args.files,
+          base: args.base,
+          runCommands: Boolean(args.runCommands),
+          runEgm: Boolean(args.runEgm),
+        }), null, 2);
+      }
+      if (op === 'advance') {
+        return JSON.stringify(bp.advanceBlueprintPhase(projectDir, args.id || null, {
+          phase: args.phase || null,
+          evidence: args.evidence,
+          artifacts: args.artifacts,
+          files: args.files,
+          base: args.base,
+          runCommands: Boolean(args.runCommands),
+          runEgm: Boolean(args.runEgm),
+        }), null, 2);
+      }
+      if (op === 'contracts') {
+        return JSON.stringify(bp.recordBehaviorBaseline(projectDir, args.id || null, {
+          contracts: args.contracts,
+          cases: args.cases,
+        }), null, 2);
+      }
+      if (op === 'verify-contracts') {
+        return JSON.stringify(bp.verifyBehaviorBaseline(projectDir, args.id || null, {
+          runCommands: Boolean(args.runCommands),
+        }), null, 2);
+      }
+      throw mcpActionError('contextbase_adapt blueprint', `op invalida: ${op}`);
+    }
+    if (action === 'clean') {
+      return JSON.stringify(adapt.cleanProjectRedundancy(projectDir, { dryRun: Boolean(args.dryRun) }), null, 2);
+    }
+    if (action === 'migrate') return JSON.stringify(adapt.applyMigration({ apply: Boolean(args.apply), keepAgents: args.keepAgents }), null, 2);
     throw mcpActionError('contextbase_adapt', `accion invalida: ${action}`);
   }
   if (name === 'contextbase_mission') {

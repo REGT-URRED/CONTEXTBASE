@@ -115,8 +115,11 @@ function showHelp() {
   console.log(`  ${c.cyan}lean${c.reset} [auto|lite|full|ultra|off|map|audit]  Disciplina minimalista de 7 escalones y mapa de reutilizacion.`);
   console.log(`  ${c.cyan}debt${c.reset} [--marker=X] [--save]  Libro de deuda tecnica (marcadores shortcut:/ponytail:).`);
   console.log(`  ${c.cyan}sdd${c.reset} [classify|new|status|phase|advance|verify|archive|list]  Flujo SDD adaptativo.`);
-  console.log(`  ${c.cyan}adapt${c.reset} [profile|route "<objetivo>"]  Perfil adaptativo y enrutamiento automatico.`);
-  console.log(`  ${c.cyan}migrate${c.reset} [--dry-run|--apply]  Migracion segura de Gentle-AI y Ponytail hacia ContextBase.`);
+  console.log(`  ${c.cyan}blueprint${c.reset} | ${c.cyan}obra${c.reset} [plan|status|gate|advance|contracts|list]  Obra autonoma por fases estrictas, Dueno(s) y cuadrilla.`);
+  console.log(`  ${c.cyan}introspect${c.reset} [--goal "..."] [--callers <archivo|simbolo>] [--json]  Introspeccion REA acotada por evidencia y escala.`);
+  console.log(`  ${c.cyan}scenarios${c.reset} [--goal "..."] [--verify] [--json]  Deduccion autonoma Happy + Unhappy Path y auditoria de cobertura.`);
+  console.log(`  ${c.cyan}adapt${c.reset} [profile|route|pipeline|blueprint|capabilities|introspect|scenarios|verify|clean]  Adaptabilidad universal y pipeline atomico.`);
+  console.log(`  ${c.cyan}migrate${c.reset} [--dry-run|--apply]  Migracion segura sin orquestadores (elimina Gentle-AI, Engram, Beads y Ponytail).`);
   console.log(`  ${c.cyan}status${c.reset} | ${c.cyan}check${c.reset}        Muestra el estado visual de la memoria, tareas y Telaraña.`);
   console.log(`  ${c.cyan}pack${c.reset} [archivo]        Empaqueta el código fuente estilo Repomix en un solo archivo.`);
   console.log(`  ${c.cyan}audit${c.reset}               Regenera el inventario de componentes y verifica brechas de seguridad (componentes.md).`);
@@ -142,7 +145,7 @@ function showHelp() {
   console.log(`  ${c.cyan}snapshot${c.reset}             Crea punto de restauracion de archivos base.`);
   console.log(`  ${c.cyan}restore${c.reset} [id]         Restaura archivos base desde snapshot.`);
   console.log(`  ${c.cyan}tools${c.reset} list|enable|disable  Gestiona herramientas del registro.`);
-  console.log(`  ${c.cyan}egm${c.reset} review|drift|personas|standards|skills  Modelo Elephant-Goldfish: revisión, deriva doc-código y catálogo.`);
+  console.log(`  ${c.cyan}egm${c.reset} unified|review|drift|personas|standards|skills  Modelo Elephant-Goldfish unificado (docs + codigo + Happy/Unhappy).`);
   console.log(`  ${c.cyan}sandbox${c.reset} run|list|apply|rm    Ejecuta operaciones delicadas sobre una copia aislada (contingencia).`);
   console.log(`  ${c.cyan}mission${c.reset}             Prompt de mision: orquestacion, ejecucion resiliente y testing.`);
   console.log(`  ${c.cyan}doctor${c.reset} [--json] [--fix]  Verifica la instalacion global (config, plugin, esquema, skills y MCP real).`);

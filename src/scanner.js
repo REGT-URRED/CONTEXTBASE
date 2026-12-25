@@ -118,15 +118,27 @@ function shouldIgnore(relativeFilePath, ignorePatterns) {
 }
 
 /**
- * Escanea recursivamente el árbol de archivos
+ * Escanea recursivamente el árbol de archivos con limite de archivos y presupuesto de tiempo.
  */
-export function scanFiles(projectDir, maxFiles = 1000) {
+export function scanFiles(projectDir, maxFiles = 1000, options = {}) {
+  let limit = maxFiles;
+  let opts = options;
+  if (maxFiles && typeof maxFiles === 'object') {
+    opts = maxFiles;
+    limit = opts.maxFiles || 1000;
+  }
+  const budgetMs = opts && opts.budgetMs !== undefined ? Number(opts.budgetMs) : 300;
+  const deadline = budgetMs > 0 && Number.isFinite(budgetMs) ? Date.now() + budgetMs : Infinity;
   const ignorePatterns = loadGitignorePatterns(projectDir);
   const fileList = [];
   const dirList = [];
+  let truncated = false;
 
   function walk(currentDir, relativeBase = '') {
-    if (fileList.length >= maxFiles) return;
+    if (fileList.length >= limit || Date.now() > deadline) {
+      truncated = true;
+      return;
+    }
 
     let entries;
     try {
@@ -136,6 +148,10 @@ export function scanFiles(projectDir, maxFiles = 1000) {
     }
 
     for (const entry of entries) {
+      if (fileList.length >= limit || Date.now() > deadline) {
+        truncated = true;
+        return;
+      }
       const relativePath = path.join(relativeBase, entry.name);
       if (shouldIgnore(relativePath, ignorePatterns)) {
         continue;
@@ -157,7 +173,7 @@ export function scanFiles(projectDir, maxFiles = 1000) {
   }
 
   walk(projectDir);
-  return { files: fileList, directories: dirList };
+  return { files: fileList, directories: dirList, truncated };
 }
 
 /**
@@ -275,14 +291,16 @@ export function extractGitHistory(projectDir, limit = 10) {
 }
 
 /**
- * Escanea tareas pendientes en código (TODO, FIXME, HACK, BUG)
+ * Escanea tareas pendientes en código (TODO, FIXME, HACK, BUG) con presupuesto de tiempo.
  */
-export function extractCodeTodos(files, maxTodos = 25) {
+export function extractCodeTodos(files, maxTodos = 25, options = {}) {
   const todos = [];
   const todoRegex = /\b(TODO|FIXME|HACK|BUG):\s*(.+)$/i;
+  const budgetMs = options && options.budgetMs !== undefined ? Number(options.budgetMs) : 300;
+  const deadline = budgetMs > 0 && Number.isFinite(budgetMs) ? Date.now() + budgetMs : Infinity;
 
   for (const file of files) {
-    if (todos.length >= maxTodos) break;
+    if (todos.length >= maxTodos || Date.now() > deadline) break;
     // Solo escanear archivos de código/texto relevantes (< 300KB)
     try {
       const stat = fs.statSync(file.fullPath);

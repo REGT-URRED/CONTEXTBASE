@@ -5,6 +5,8 @@ Seguimiento del estado de tareas con alto contraste visual.
 ---
 
 ## Tareas Completadas
+- [x] [2026-12-25] v3.0.0: Suite autónoma sin orquestadores ni GitHub Actions — `src/introspect.js`, `src/scenarios.js`, `src/blueprint.js`, `egmUnifiedVerify`, `runAutonomousPipeline`, `discoverCapabilities`, 2 skills consolidadas, poda de `.opencode/rules/contextbase.md`, `default_agent: "build"`, `scripts/release-github.mjs` local sin `DEP0190`, 31 tools MCP, 14 resources y 323/323 pruebas en verde.
+- [x] [2026-12-25] Cobertura de CLI: cerrar los gaps detectados y cubrir `introspect`, `scenarios`, `egm unified`, `blueprint` y `adapt pipeline|clean` con exit codes `0/1/2` y `CB_USAGE`.
 - [x] Ola 2 de hardening: locks de `autoEnsure`, CAS del arbitro sobre `lastArbitratedAt`, lock + merge de `baseline.json`, politica de retry/backoff, precondiciones git, `execFile` en lugar de `execSync`, encoding UTF-8 en PowerShell y nombres reservados de Windows
 - [x] Proyeccion de la cuadrilla temporal en Kilo Code: verificar su contrato de agentes (los briefs canonicos y subagents.json ya funcionan en cualquier host)
 - [x] [2026-12-15] Cuadrilla temporal de especialistas por necesidad: `src/specialists.js` (deteccion por evidencia, 9 perfiles, provision/poda/retiro en `contextbase/specialists/` + `.opencode/agents/cb-*.md`, supresion con `released.json`), integracion en latido (`autoEnsure`/`silentInit`), `init`, Telarana (`subagents.json` + hidratacion de worktrees), digest, CLI `contextbase specialists status|plan|provision|release`, MCP `contextbase_specialists` (27 tools) y documentacion. `test/specialists.test.js` 16/16, areas afectadas 72/72; suite completa 296 tests (2 fallos intermitentes de timing preexistentes que pasan en aislamiento)
@@ -122,7 +124,7 @@ Seguimiento del estado de tareas con alto contraste visual.
 - [x] [2026-11-13] `egm review` sin `--target` resuelve el objetivo por defecto del pulso (docs/ mas reciente) en vez de fallar contra el cwd. `test/egm-calibration.test.js` 8/8
 - [x] [2026-11-13] Simulador del Arbitro: reintento ante fallo transitorio y `errors[]` por escenario, sin tragarse el fallo como "0 outcomes". `test/simulate.test.js` 8/8
 - [x] [2026-11-14] Un solo plugin por host: con plugin global valido no se escribe copia en el proyecto y se elimina la existente; `hasStaleAgentConfig` acepta el global. `test/autoconfig.test.js` 7/7, suite 274/274
-- [ ] Cobertura de CLI: cerrar los 19 gaps detectados en la ola 1
+- [x] Cobertura de CLI: cerrar los 19 gaps detectados en la ola 1 (completado en v3.0.0)
 - [x] Tool MCP `contextbase_terminals` (list/close/send) integrado y testeado; soporte send nativo: opencode verificado, kilo verificado (v7.8.27, `kilo run --session`); agentes sin sesión nativa (claude/codex, CLIs no instalados) cubiertos por launcher universal `--universal`; inyección de teclas en TUI no soportada por diseño
 
 - [x] `strands_runner.py` verificado: py_compile OK y ejecución completa en modo seco (imprime contexto y tareas; salto humano solo por critical/high o deriva del guardia). Capa SDK requiere `pip install strands-agents` (decisión del usuario)

@@ -10,6 +10,12 @@ const __dirname = path.dirname(__filename);
 const SKILLS_ROOT = path.resolve(__dirname, '..', 'skills');
 
 /**
+ * Skills legacy consolidadas dentro de la skill nucleo `contextbase` en v3.0.0.
+ * Se podan automaticamente de todos los hogares globales y de proyecto al instalar.
+ */
+export const OBSOLETE_SKILLS = ['contextbase-lean', 'contextbase-sdd'];
+
+/**
  * Descubre todas las skills del paquete: cada subdirectorio de skills/ con un SKILL.md.
  * Una carpeta sin SKILL.md no es una skill y no se instala.
  */
@@ -56,10 +62,16 @@ export function installSkill(target = 'global', projectDir = process.cwd(), cust
     } catch {}
   }
 
-  // Instala todas las skills bajo un mismo directorio de skills del agente.
+  // Instala todas las skills bajo un mismo directorio de skills del agente
+  // y poda skills obsoletas consolidadas para evitar duplicacion de instrucciones.
   function writeSkillsUnder(skillsDir) {
     for (const skill of skills) {
       writeSkillAt(path.join(skillsDir, skill.name), skill.content);
+    }
+    for (const obsolete of OBSOLETE_SKILLS) {
+      try {
+        fs.rmSync(path.join(skillsDir, obsolete), { recursive: true, force: true });
+      } catch {}
     }
   }
 

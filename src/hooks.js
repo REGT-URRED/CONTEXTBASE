@@ -5,8 +5,9 @@ import { autoEnsure, isHomeDirectory } from './auto.js';
 import { collectState, buildDigest } from './context.js';
 import { syncWorkspaceChanges } from './watcher.js';
 import { autoFinalizeSpiderWorktree, autoPulseWeb, PHILOSOPHY } from './web.js';
-import { memorySessionSummary } from './memory.js';
+import { memorySave, memorySessionSummary } from './memory.js';
 import { buildLeanInstructions, getLeanMode, normalizeLeanMode, setLeanMode } from './lean.js';
+import { deduceScenarios, verifyScenarioCoverage } from './scenarios.js';
 
 function shellQuote(text) {
   return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -256,6 +257,12 @@ export async function runLifecycleHook(event = 'session-start', projectDir = pro
       setLeanMode(root, 'off');
       return 'CONTEXTBASE LEAN -> off';
     }
+    // Deducción silenciosa y automática de Happy + Unhappy Paths para prompts reales de tarea.
+    if (promptText.length >= 12 && !promptText.startsWith('/')) {
+      try {
+        deduceScenarios(root, { goal: promptText.slice(0, 400), persist: true });
+      } catch {}
+    }
     return '';
   }
 
@@ -334,7 +341,24 @@ export async function runLifecycleHook(event = 'session-start', projectDir = pro
     try {
       autoPulseWeb(root, deps);
     } catch {}
-    return JSON.stringify(res);
+    const touched = Array.isArray(res && res.files) && res.files.length ? res.files : cleanArgs;
+    let coverage = null;
+    if (touched.length > 0) {
+      try {
+        const cov = verifyScenarioCoverage(root, { files: touched });
+        coverage = { verdict: cov.verdict, readinessScore: cov.readinessScore, risks: cov.risks.length };
+      } catch {}
+      try {
+        memorySave(root, {
+          title: `Cambios recientes (${evt})`,
+          content: `Archivos actualizados: ${touched.slice(0, 10).join(', ')}${coverage ? ` | Cobertura Happy/Unhappy: ${coverage.verdict} (${coverage.readinessScore}/100)` : ''}`,
+          type: 'context',
+          topic_key: 'auto/recent-changes',
+          files: touched.slice(0, 10),
+        });
+      } catch {}
+    }
+    return JSON.stringify(coverage ? { ...res, coverage } : res);
   }
 
   const state = collectState(root);
